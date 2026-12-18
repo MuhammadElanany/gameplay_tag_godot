@@ -18,6 +18,9 @@ const POPUP_HEIGHT: int = 380
 const UNREGISTERED_COLOR := Color(1.0, 0.62, 0.42)
 const ERROR_COLOR := Color(1.0, 0.45, 0.4)
 const SUCCESS_COLOR := Color(0.55, 0.9, 0.6)
+const CONTEXT_ADD := 0
+const CONTEXT_RENAME := 1
+const CONTEXT_DELETE := 2
 
 var _single_mode: bool = false
 
@@ -31,6 +34,13 @@ var _search_edit: LineEdit
 var _new_tag_edit: LineEdit
 var _status_label: Label
 var _tree: Tree
+var _context_menu: PopupMenu
+var _rename_dialog: ConfirmationDialog
+var _rename_edit: LineEdit
+var _delete_dialog: ConfirmationDialog
+var _context_tag: StringName = &""
+var _pending_delete_tag: StringName = &""
+var _new_tag_parent: StringName = &""
 
 var _selected_set: Dictionary = {} # { StringName: true }
 var _item_by_tag: Dictionary = {}  # { StringName: TreeItem }
@@ -131,6 +141,8 @@ func _on_open_button_pressed() -> void:
 
 	_search_edit.clear()
 	_new_tag_edit.clear()
+	_new_tag_parent = &""
+	_new_tag_edit.placeholder_text = "New tag (e.g. State.Debuff.Burning)"
 	_status_label.visible = false
 	_apply_filter("")
 
@@ -189,13 +201,42 @@ func _build_popup_ui() -> void:
 	clear_btn.pressed.connect(_on_clear_all_pressed)
 	top_bar.add_child(clear_btn)
 
+	var tree_viewport := Control.new()
+	tree_viewport.custom_minimum_size = Vector2(0, 220)
+	tree_viewport.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(tree_viewport)
+
 	_tree = Tree.new()
 	_tree.hide_root = true
 	_tree.columns = 1
-	_tree.custom_minimum_size = Vector2(0, 220)
-	_tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_tree.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_tree.item_edited.connect(_on_tree_item_edited)
-	vbox.add_child(_tree)
+	_tree.gui_input.connect(_on_tree_gui_input)
+	tree_viewport.add_child(_tree)
+
+	_context_menu = PopupMenu.new()
+	_context_menu.add_item("Add", CONTEXT_ADD)
+	_context_menu.add_item("Delete", CONTEXT_DELETE)
+	_context_menu.add_item("Rename", CONTEXT_RENAME)
+	_context_menu.id_pressed.connect(_on_context_menu_id_pressed)
+	_popup.add_child(_context_menu)
+
+	_rename_dialog = ConfirmationDialog.new()
+	_rename_dialog.title = "Rename Gameplay Tag"
+	_rename_dialog.ok_button_text = "Rename"
+	_rename_edit = LineEdit.new()
+	_rename_edit.custom_minimum_size = Vector2(300, 0)
+	_rename_edit.placeholder_text = "New tag name"
+	_rename_edit.text_submitted.connect(_on_rename_submitted)
+	_rename_dialog.add_child(_rename_edit)
+	_rename_dialog.confirmed.connect(_on_rename_confirmed)
+	add_child(_rename_dialog)
+
+	_delete_dialog = ConfirmationDialog.new()
+	_delete_dialog.title = "Delete Gameplay Tag"
+	_delete_dialog.ok_button_text = "Delete"
+	_delete_dialog.confirmed.connect(_on_delete_confirmed)
+	add_child(_delete_dialog)
 
 	var add_bar := HBoxContainer.new()
 	vbox.add_child(add_bar)
@@ -339,7 +380,13 @@ func _on_clear_all_pressed() -> void:
 
 
 func _on_add_tag_requested(_submitted_text: String = "") -> void:
-	var tag: String = _Settings.normalize_tag(_new_tag_edit.text)
+	var tag_input: String = _Settings.normalize_tag(_new_tag_edit.text)
+	var tag: String = tag_input
+	if not _new_tag_parent.is_empty():
+		if tag_input.contains("."):
+			_show_status("Enter one child name without dots.", true)
+			return
+		tag = "%s.%s" % [String(_new_tag_parent), tag_input]
 	if tag.is_empty():
 		return
 
@@ -352,9 +399,161 @@ func _on_add_tag_requested(_submitted_text: String = "") -> void:
 		return
 
 	_new_tag_edit.clear()
+	_new_tag_parent = &""
+	_new_tag_edit.placeholder_text = "New tag (e.g. State.Debuff.Burning)"
 	_build_tag_tree()
 	_select_tag(StringName(tag))
 	_show_status("Registered '%s'." % tag, false)
+
+
+func _on_tree_gui_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton):
+		return
+	var mouse_event := event as InputEventMouseButton
+	# Open on release so the same right-click's release cannot dismiss the popup as an outside click.
+	if mouse_event.button_index != MOUSE_BUTTON_RIGHT or mouse_event.pressed:
+		return
+
+	var item: TreeItem = _tree.get_item_at_position(mouse_event.position)
+	if not item or item == _tree.get_root():
+		return
+	_context_tag = StringName(item.get_metadata(0))
+	_tree.set_selected(item, 0)
+	_context_menu.position = DisplayServer.mouse_get_position()
+	_context_menu.reset_size()
+	_tree.accept_event()
+	_context_menu.call_deferred("popup", Rect2i(_context_menu.position, Vector2i.ZERO))
+
+
+func _on_context_menu_id_pressed(id: int) -> void:
+	if _context_tag.is_empty():
+		return
+	match id:
+		CONTEXT_ADD:
+			_new_tag_parent = _context_tag
+			_new_tag_edit.clear()
+			_new_tag_edit.placeholder_text = "Child name under %s" % String(_context_tag)
+			_show_status("Enter a child name, then click Add.", false)
+			_new_tag_edit.grab_focus.call_deferred()
+		CONTEXT_RENAME:
+			var path_parts := String(_context_tag).split(".", false)
+			_rename_edit.text = path_parts[path_parts.size() - 1]
+			_rename_dialog.dialog_text = "Rename '%s' and its descendants. Enter a single segment name:" % String(_context_tag)
+			_rename_dialog.popup_centered()
+			_rename_edit.grab_focus()
+			_rename_edit.select_all()
+		CONTEXT_DELETE:
+			_pending_delete_tag = _context_tag
+			_delete_dialog.dialog_text = "Delete '%s' and all of its descendant tags?" % String(_context_tag)
+			_delete_dialog.popup_centered()
+
+
+func _on_rename_submitted(_text: String) -> void:
+	_on_rename_confirmed()
+	_rename_dialog.hide()
+
+
+func _on_rename_confirmed() -> void:
+	var new_segment: String = _Settings.normalize_tag(_rename_edit.text)
+	if new_segment.is_empty() or new_segment.contains(".") or not _Settings.is_valid_tag(new_segment):
+		_show_status("Enter a valid single tag name (letters, digits, underscores).", true)
+		return
+	var old_path: String = String(_context_tag)
+	var last_dot: int = old_path.rfind(".")
+	var parent_path: String = old_path.substr(0, last_dot) if last_dot >= 0 else ""
+	var new_path: String = new_segment if parent_path.is_empty() else "%s.%s" % [parent_path, new_segment]
+	if new_path == old_path:
+		return
+	if not _rename_tag_family(old_path, new_path):
+		_show_status("Could not rename: the new tag path already exists or could not be saved.", true)
+		return
+
+	var selected_tags: Array[StringName] = []
+	for tag_variant: Variant in _selected_set.keys():
+		var selected: String = String(tag_variant)
+		if selected == old_path or selected.begins_with(old_path + "."):
+			selected = new_path + selected.substr(old_path.length())
+			selected_tags.append(StringName(selected))
+			_selected_set.erase(tag_variant)
+	for renamed_tag: StringName in selected_tags:
+		_selected_set[renamed_tag] = true
+	_refresh_tag_tree()
+	_show_status("Renamed '%s' to '%s'." % [old_path, new_path], false)
+
+
+func _on_delete_confirmed() -> void:
+	var deleted_path: String = String(_pending_delete_tag)
+	if not _delete_tag_family(deleted_path):
+		_show_status("Could not delete the tag family from Project Settings.", true)
+		return
+	for selected_variant: Variant in _selected_set.keys():
+		var selected: String = String(selected_variant)
+		if selected == deleted_path or selected.begins_with(deleted_path + "."):
+			_selected_set.erase(selected_variant)
+	_refresh_tag_tree()
+	_show_status("Deleted '%s' and its descendants." % deleted_path, false)
+
+
+func _rename_tag_family(old_path: String, new_path: String) -> bool:
+	var tags: PackedStringArray = _Settings.get_registered_tags()
+	var replacements: Dictionary[String, String] = {}
+	for tag: String in tags:
+		if tag == old_path or tag.begins_with(old_path + "."):
+			replacements[tag] = new_path + tag.substr(old_path.length())
+	if replacements.is_empty():
+		return false
+	replacements[old_path] = new_path
+	for tag: String in tags:
+		if replacements.values().has(tag) and not replacements.has(tag):
+			return false
+
+	var renamed_tags := PackedStringArray()
+	for tag: String in tags:
+		renamed_tags.append(replacements.get(tag, tag))
+	var original_tags: PackedStringArray = tags.duplicate()
+	var original_redirects: Dictionary = ProjectSettings.get_setting(_Settings.SETTING_REDIRECTS, {}).duplicate()
+	ProjectSettings.set_setting(_Settings.SETTING_TAGS, renamed_tags)
+	var redirects: Dictionary = original_redirects.duplicate()
+	for old_tag: String in replacements:
+		redirects[old_tag] = replacements[old_tag]
+	ProjectSettings.set_setting(_Settings.SETTING_REDIRECTS, redirects)
+	_Settings.invalidate_cache()
+	var save_error: Error = ProjectSettings.save()
+	if save_error != OK:
+		ProjectSettings.set_setting(_Settings.SETTING_TAGS, original_tags)
+		ProjectSettings.set_setting(_Settings.SETTING_REDIRECTS, original_redirects)
+		_Settings.invalidate_cache()
+		return false
+	return true
+
+
+func _delete_tag_family(tag_path: String) -> bool:
+	var remaining := PackedStringArray()
+	var removed: bool = false
+	for tag: String in _Settings.get_registered_tags():
+		if tag == tag_path or tag.begins_with(tag_path + "."):
+			removed = true
+		else:
+			remaining.append(tag)
+	if not removed:
+		return false
+	var original_tags: PackedStringArray = _Settings.get_registered_tags()
+	ProjectSettings.set_setting(_Settings.SETTING_TAGS, remaining)
+	_Settings.invalidate_cache()
+	var save_error: Error = ProjectSettings.save()
+	if save_error != OK:
+		ProjectSettings.set_setting(_Settings.SETTING_TAGS, original_tags)
+		_Settings.invalidate_cache()
+		return false
+	return true
+
+
+func _refresh_tag_tree() -> void:
+	_tree_built = false
+	_build_tag_tree()
+	_sync_tree_checks()
+	_commit_changes()
+	_apply_filter(_search_edit.text)
 
 
 func _select_tag(tag_sn: StringName) -> void:

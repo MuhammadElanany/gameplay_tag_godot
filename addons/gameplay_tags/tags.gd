@@ -4,26 +4,61 @@ class_name Tags
 extends RefCounted
 
 # Ability
+## Ability
 const ABILITY: StringName = &"Ability"
+## Ability.Magic
 const ABILITY_MAGIC: StringName = &"Ability.Magic"
+## Ability.Magic.Fireball
 const ABILITY_MAGIC_FIREBALL: StringName = &"Ability.Magic.Fireball"
+## Ability.Movement
 const ABILITY_MOVEMENT: StringName = &"Ability.Movement"
+## Ability.Movement.Dash
 const ABILITY_MOVEMENT_DASH: StringName = &"Ability.Movement.Dash"
 
-# Damage
-const DAMAGE: StringName = &"Damage"
-const DAMAGE_ELEMENT: StringName = &"Damage.Element"
-const DAMAGE_ELEMENT_FIRE: StringName = &"Damage.Element.Fire"
-const DAMAGE_PHYSICAL: StringName = &"Damage.Physical"
+# Attribute
+## Attribute
+const ATTRIBUTE: StringName = &"Attribute"
+## Attribute.Health
+const ATTRIBUTE_HEALTH: StringName = &"Attribute.Health"
+## Attribute.Health.Damage
+const ATTRIBUTE_HEALTH_DAMAGE: StringName = &"Attribute.Health.Damage"
+## Attribute.Health.Heal
+const ATTRIBUTE_HEALTH_HEAL: StringName = &"Attribute.Health.Heal"
+## Attribute.Health.MaxHealth
+const ATTRIBUTE_HEALTH_MAXHEALTH: StringName = &"Attribute.Health.MaxHealth"
+## Attribute.Health.MaxHealth.Buff
+const ATTRIBUTE_HEALTH_MAXHEALTH_BUFF: StringName = &"Attribute.Health.MaxHealth.Buff"
+## Attribute.Health.MaxHealth.Debuff
+const ATTRIBUTE_HEALTH_MAXHEALTH_DEBUFF: StringName = &"Attribute.Health.MaxHealth.Debuff"
+## Attribute.Speed
+const ATTRIBUTE_SPEED: StringName = &"Attribute.Speed"
+
+# Modifier
+## Modifier
+const MODIFIER: StringName = &"Modifier"
+## Modifier.Buff
+const MODIFIER_BUFF: StringName = &"Modifier.Buff"
+## Modifier.Debuff
+const MODIFIER_DEBUFF: StringName = &"Modifier.Debuff"
 
 # State
+## State
 const STATE: StringName = &"State"
+## State.Combat
 const STATE_COMBAT: StringName = &"State.Combat"
+## State.Combat.Attacking
 const STATE_COMBAT_ATTACKING: StringName = &"State.Combat.Attacking"
+## State.Dead
 const STATE_DEAD: StringName = &"State.Dead"
+## State.Debuff
 const STATE_DEBUFF: StringName = &"State.Debuff"
+## State.Debuff.Silenced
 const STATE_DEBUFF_SILENCED: StringName = &"State.Debuff.Silenced"
+## State.Debuff.Stunned
 const STATE_DEBUFF_STUNNED: StringName = &"State.Debuff.Stunned"
+## State.Movement
 const STATE_MOVEMENT: StringName = &"State.Movement"
+## State.Movement.Dashing
 const STATE_MOVEMENT_DASHING: StringName = &"State.Movement.Dashing"
+## State.Movement.Sprinting
 const STATE_MOVEMENT_SPRINTING: StringName = &"State.Movement.Sprinting"
