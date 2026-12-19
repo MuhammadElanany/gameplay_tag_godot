@@ -2,7 +2,7 @@
 
 [![Godot 4.4+](https://img.shields.io/badge/Godot-4.4%2B-478cbf?logo=godotengine&logoColor=white)](https://godotengine.org)
 [![License: MIT](https://img.shields.io/github/license/MohammedElenany/gameplay_tag_godot)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.3.0-blue)](addons/gameplay_tags/plugin.cfg)
+[![Version](https://img.shields.io/badge/version-1.4.0-blue)](addons/gameplay_tags/plugin.cfg)
 
 **English** | [العربية](README.ar.md)
 
@@ -395,7 +395,7 @@ Issues and pull requests are welcome. Please keep everything inside `addons/game
 
 ## Changelog
 
-### Unreleased
+### 1.4.0
 
 **Usage indexing and safe rename/delete**
 - New `gameplay_tag_usage_index.gd` scans `.gd`, `.tscn` and `.tres` files for generated constants and exact quoted tag strings, reporting counts per tag family and per file.

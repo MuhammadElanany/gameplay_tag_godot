@@ -2,7 +2,7 @@
 
 [![Godot 4.4+](https://img.shields.io/badge/Godot-4.4%2B-478cbf?logo=godotengine&logoColor=white)](https://godotengine.org)
 [![License: MIT](https://img.shields.io/github/license/MohammedElenany/gameplay_tag_godot)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.3.0-blue)](addons/gameplay_tags/plugin.cfg)
+[![Version](https://img.shields.io/badge/version-1.4.0-blue)](addons/gameplay_tags/plugin.cfg)
 
 [English](README.md) | **العربية**
 
@@ -395,7 +395,7 @@ tags.apply_packed_array(payload)   # الإشارات تُرسل للفروقا�
 
 ## سجل التغييرات
 
-### غير مُصدَر (Unreleased)
+### 1.4.0
 
 **فهرسة الاستخدامات وإعادة التسمية/الحذف الآمنان**
 - ملف جديد `gameplay_tag_usage_index.gd` يفحص ملفات `.gd` و`.tscn` و`.tres` بحثًا عن الثوابت المولَّدة ونصوص الـ Tags المقتبسة الدقيقة، ويعرض الأعداد لكل عائلة Tag ولكل ملف.
