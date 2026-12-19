@@ -6,10 +6,10 @@ extends RefCounted
 const SELF: StringName = &"State"
 
 ## State.Combat
-const Combat = preload("res://addons/gameplay_tags/tags_ns/state_combat.gd")
+const Combat = preload("res://addons/gameplay_tags/generated/tags_ns/state_combat.gd")
 ## State.Dead
 const DEAD: StringName = &"State.Dead"
 ## State.Debuff
-const Debuff = preload("res://addons/gameplay_tags/tags_ns/state_debuff.gd")
+const Debuff = preload("res://addons/gameplay_tags/generated/tags_ns/state_debuff.gd")
 ## State.Movement
-const Movement = preload("res://addons/gameplay_tags/tags_ns/state_movement.gd")
+const Movement = preload("res://addons/gameplay_tags/generated/tags_ns/state_movement.gd")

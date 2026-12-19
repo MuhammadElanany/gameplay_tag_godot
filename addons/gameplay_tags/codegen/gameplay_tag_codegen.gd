@@ -18,12 +18,12 @@
 ## a temporary file so an interrupted write never leaves a truncated script. Bump
 ## [constant CODEGEN_VERSION] whenever the generated output changes.[br][br]
 ## [b]CI drift check:[/b] run
-## [code]godot --headless --path . --script res://addons/gameplay_tags/gameplay_tag_codegen_cli.gd -- --check[/code].
+## [code]godot --headless --path . --script res://addons/gameplay_tags/codegen/gameplay_tag_codegen_cli.gd -- --check[/code].
 ## The CLI calls [method check_project] and exits with code [code]0[/code] when the generated
 ## files match disk and [code]1[/code] when files are missing, modified or stale.
 extends RefCounted
 
-const _Settings := preload("res://addons/gameplay_tags/gameplay_tag_settings.gd")
+const _Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")
 ## Version of the generated output. Bump this when changing the generated file layout or content so
 ## every project rewrites its scripts and the editor plugin's state hash changes.
 const CODEGEN_VERSION: int = 3
@@ -41,8 +41,8 @@ static var _builtin_type_names: Dictionary = {}
 
 
 ## Returns the folder that holds the generated namespace scripts for [param output_path].
-## For [code]res://addons/gameplay_tags/tags.gd[/code] this is
-## [code]res://addons/gameplay_tags/tags_ns[/code].
+## For [code]res://addons/gameplay_tags/generated/tags.gd[/code] this is
+## [code]res://addons/gameplay_tags/generated/tags_ns[/code].
 static func namespace_dir_for(output_path: String) -> String:
 	var base_dir: String = output_path.get_base_dir()
 	var base_name: String = output_path.get_file().get_basename()

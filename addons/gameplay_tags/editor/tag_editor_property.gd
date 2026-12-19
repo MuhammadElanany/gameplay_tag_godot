@@ -16,8 +16,8 @@
 ## - Pill buttons are pooled and reused instead of being freed and recreated.
 extends EditorProperty
 
-const _Settings := preload("res://addons/gameplay_tags/gameplay_tag_settings.gd")
-const _UsageIndex := preload("res://addons/gameplay_tags/gameplay_tag_usage_index.gd")
+const _Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")
+const _UsageIndex := preload("res://addons/gameplay_tags/editor/gameplay_tag_usage_index.gd")
 const _ICON := preload("res://addons/gameplay_tags/icon.svg")
 
 ## Minimum width of the tag picker popup.

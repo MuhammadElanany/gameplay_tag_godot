@@ -10,4 +10,4 @@ const DAMAGE: StringName = &"Attribute.Health.Damage"
 ## Attribute.Health.Heal
 const HEAL: StringName = &"Attribute.Health.Heal"
 ## Attribute.Health.MaxHealth
-const MaxHealth = preload("res://addons/gameplay_tags/tags_ns/attribute_health_maxhealth.gd")
+const MaxHealth = preload("res://addons/gameplay_tags/generated/tags_ns/attribute_health_maxhealth.gd")

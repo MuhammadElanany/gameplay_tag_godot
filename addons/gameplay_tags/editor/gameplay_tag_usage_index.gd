@@ -18,8 +18,8 @@
 ## demand and is never cached.
 extends RefCounted
 
-const _Settings := preload("res://addons/gameplay_tags/gameplay_tag_settings.gd")
-const _Codegen := preload("res://addons/gameplay_tags/gameplay_tag_codegen.gd")
+const _Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")
+const _Codegen := preload("res://addons/gameplay_tags/codegen/gameplay_tag_codegen.gd")
 
 ## File extensions scanned for tag references: GDScript and text scenes/resources.
 const SCAN_EXTENSIONS: Array[String] = ["gd", "tscn", "tres"]

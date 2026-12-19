@@ -10,7 +10,7 @@
 extends EditorInspectorPlugin
 
 ## Internal preload of the picker [EditorProperty] implementation.
-const TagEditorProperty := preload("res://addons/gameplay_tags/tag_editor_property.gd")
+const TagEditorProperty := preload("res://addons/gameplay_tags/editor/tag_editor_property.gd")
 ## Property hint string that opts a StringName or Array[StringName] into the tag picker.
 const GAMEPLAY_TAG_HINT := "GameplayTag"
 

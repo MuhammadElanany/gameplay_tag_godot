@@ -24,7 +24,7 @@
 class_name GameplayTagRegistry
 extends RefCounted
 
-const _Settings := preload("res://addons/gameplay_tags/gameplay_tag_settings.gd")
+const _Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")
 
 static var _loaded_generation: int = -1
 static var _explicit_definitions: Dictionary = {} # String tag -> {"comment", "source"}

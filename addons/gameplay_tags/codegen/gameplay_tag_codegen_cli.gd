@@ -3,7 +3,7 @@
 ##
 ## Intended for CI drift detection. Run from the project root with:
 ## [codeblock]
-## godot --headless --path . --script res://addons/gameplay_tags/gameplay_tag_codegen_cli.gd -- --check
+## godot --headless --path . --script res://addons/gameplay_tags/codegen/gameplay_tag_codegen_cli.gd -- --check
 ## [/codeblock]
 ## The command exits with code [code]0[/code] when the generated [code]Tags[/code] script and all
 ## namespace scripts match what the plugin would generate, and code [code]1[/code] when files are
@@ -11,13 +11,13 @@
 ## [code]2[/code]. Nothing is written or deleted.
 extends SceneTree
 
-const _Codegen := preload("res://addons/gameplay_tags/gameplay_tag_codegen.gd")
+const _Codegen := preload("res://addons/gameplay_tags/codegen/gameplay_tag_codegen.gd")
 
 
 func _init() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if not args.has("--check"):
-		print("Usage: godot --headless --path <project> --script res://addons/gameplay_tags/gameplay_tag_codegen_cli.gd -- --check")
+		print("Usage: godot --headless --path <project> --script res://addons/gameplay_tags/codegen/gameplay_tag_codegen_cli.gd -- --check")
 		quit(2)
 		return
 

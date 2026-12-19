@@ -22,7 +22,7 @@ Tags are managed centrally in **Project Settings**, picked from a tree in the **
 - **Hierarchical and exact lookups.** `has_tag(&"State.Debuff")` matches `State.Debuff.Stunned`, and `has_tag_exact()` checks only the exact tag. Containers store just the active explicit tags plus deduplicated implicit parents, and lookups allocate nothing.
 - **Stack counting.** If two sources apply `State.Debuff.Stunned` and one ends, the tag stays active until the second one removes it.
 - **Composable queries.** `GameplayTagQuery` supports `ALL` / `ANY` / `NONE` (hierarchical or exact) plus nested `AND` / `OR` / `NOR`, evaluated in a single short-circuiting pass without allocations. Cycles are rejected.
-- **Type-safe, scoped constants.** The generator writes `tags.gd` plus one script per namespace in `tags_ns/`. Each namespace is preloaded as a constant, so the GDScript language server offers completions at every depth (`Tags.State.Debuff.` suggests `SILENCED`, `STUNNED` and `SELF`), and `SELF` gives you the namespace's own parent tag (`Tags.State.Debuff.SELF`). No Autoload is needed.
+- **Type-safe, scoped constants.** The generator writes `generated/tags.gd` plus one script per namespace in `generated/tags_ns/`. Each namespace is preloaded as a constant, so the GDScript language server offers completions at every depth (`Tags.State.Debuff.` suggests `SILENCED`, `STUNNED` and `SELF`), and `SELF` gives you the namespace's own parent tag (`Tags.State.Debuff.SELF`). No Autoload is needed.
 - **Project-wide usage indexing.** Right-click any tag in the picker and choose **Find Usages...**. The index scans `.gd`, `.tscn` and `.tres` files for generated constants and quoted raw tag strings, then reports counts per file.
 - **Safe rename and delete.** Renaming a tag family rewrites direct generated constants and exact quoted tag strings, records redirects for old serialized data, and rolls back if saving fails. Deleting a tag family that is still referenced is blocked and shows the usage summary.
 - **Inspector integration.** A lazy-loaded tree picker for `GameplayTagContainer`, `Array[StringName]`, a single `StringName` and `GameplayTagQuery`, with search, a context menu (Add, Rename, Delete, Find Usages...), in-place new tags, highlighting of unregistered tags, the tag icon, and automatic Undo/Redo.
@@ -49,25 +49,29 @@ Tags are managed centrally in **Project Settings**, picked from a tree in the **
 3. Reload the project (**Project > Reload Current Project**).
 4. Enable **Gameplay Tags Editor** in **Project Settings > Plugins**.
 
-On first activation the plugin generates `res://addons/gameplay_tags/tags.gd` and its `res://addons/gameplay_tags/tags_ns/` namespace scripts, and registers its settings under **Project Settings > Gameplay Tags > Config**.
+On first activation the plugin generates `res://addons/gameplay_tags/generated/tags.gd` and its `res://addons/gameplay_tags/generated/tags_ns/` namespace scripts, and registers its settings under **Project Settings > Gameplay Tags > Config**.
 
 ```
 res://addons/gameplay_tags/
-├── gameplay_tag_container.gd      # runtime state
-├── gameplay_tag_query.gd          # AND / OR / NOT queries
-├── gameplay_tag_registry.gd       # runtime registry and hierarchy API
-├── gameplay_tag_settings.gd       # settings paths, normalization, redirects
-├── gameplay_tag_codegen.gd        # code generator, integrity checks, atomic writes
-├── gameplay_tag_codegen_cli.gd    # headless --check entry point for CI
-├── gameplay_tag_usage_index.gd    # project-wide reference scanner and rewriter
-├── gameplay_tag_table.gd          # reusable tag table resource (external tag sources)
-├── icon.svg                       # tag icon used by the picker
 ├── plugin.cfg
 ├── plugin.gd                      # settings + auto-generation lifecycle
-├── tag_inspector_plugin.gd        # hooks the Inspector up to the pickers
-├── tag_editor_property.gd         # the picker UI
-├── tags.gd                        # generated root script
-└── tags_ns/                       # generated namespace scripts
+├── icon.svg                       # tag icon used by the picker
+├── core/                          # runtime scripts
+│   ├── gameplay_tag_container.gd  # runtime state
+│   ├── gameplay_tag_query.gd      # AND / OR / NOT queries
+│   ├── gameplay_tag_registry.gd   # runtime registry and hierarchy API
+│   ├── gameplay_tag_settings.gd   # settings paths, normalization, redirects
+│   └── gameplay_tag_table.gd      # reusable tag table resource (external tag sources)
+├── editor/                        # editor-only scripts
+│   ├── tag_editor_property.gd     # the picker UI
+│   ├── tag_inspector_plugin.gd    # hooks the Inspector up to the pickers
+│   └── gameplay_tag_usage_index.gd  # project-wide reference scanner and rewriter
+├── codegen/                       # code generator + CI entry point
+│   ├── gameplay_tag_codegen.gd    # code generator, integrity checks, atomic writes
+│   └── gameplay_tag_codegen_cli.gd  # headless --check entry point for CI
+└── generated/                     # auto-generated files (commit them)
+    ├── tags.gd                    # generated root script
+    └── tags_ns/                   # generated namespace scripts
 ```
 
 ## Quick start
@@ -273,7 +277,7 @@ Evaluation rules:
 ### Generated constants
 
 ```
-res://addons/gameplay_tags/
+res://addons/gameplay_tags/generated/
 ├── tags.gd          # class_name Tags
 └── tags_ns/         # one script per namespace
     ├── state.gd
@@ -292,7 +296,7 @@ Tags.State.Debuff.STUNNED     # &"State.Debuff.Stunned"
 - `SELF` is emitted on every namespace script when `generate_parent_constants` is enabled (the default), so any parent path works as a tag even if it was not registered explicitly. When the setting is off, `SELF` is only emitted for namespaces that are themselves registered tags.
 - Every generated constant has a `##` comment with its full tag path, so it shows in autocomplete and documentation.
 - Leaf constants uppercase the tag segment (`Stunned` -> `STUNNED`, `FireDamage` -> `FIREDAMAGE`, `fire_damage` -> `FIRE_DAMAGE`). Namespace aliases are PascalCase per segment (`state_debuff` -> `StateDebuff`). Identifiers that collide with native classes, built-in types, the generated class name, `SELF` or each other get a `_Tag` or `_2`, `_3`, ... suffix. camelCase is not split, so names stay stable between versions.
-- Namespace scripts live in `<output basename>_ns/` next to the root script (`tags.gd` -> `tags_ns/`).
+- Namespace scripts live in `<output basename>_ns/` next to the root script (`.../generated/tags.gd` -> `.../generated/tags_ns/`).
 - To regenerate manually: **Project > Tools > Regenerate Gameplay Tags Script**.
 
 ## Settings
@@ -302,7 +306,7 @@ Found under **Project Settings > Gameplay Tags > Config** (no Advanced Settings 
 | Setting | Default | Description |
 |---|---|---|
 | `registered_tags` | Example list | Every registered tag (`PackedStringArray`). Duplicates and stray dots are normalized away |
-| `generated_script_path` | `res://addons/gameplay_tags/tags.gd` | Where the root constants script is written. Must start with `res://` and end with `.gd`; namespace scripts go in a sibling `<basename>_ns/` folder |
+| `generated_script_path` | `res://addons/gameplay_tags/generated/tags.gd` | Where the root constants script is written. Must start with `res://` and end with `.gd`; namespace scripts go in a sibling `<basename>_ns/` folder |
 | `generate_parent_constants` | `true` | Emit `SELF` on implicit parent namespaces too (namespaces that are themselves registered tags always get `SELF`) |
 | `generated_class_name` | `Tags` | Class name of the generated root script. Change it if your project already has a `Tags` class |
 | `redirects` | `{}` | `"old tag": "new tag"` map applied when loading serialized data |
@@ -321,7 +325,7 @@ Tag naming: dot-separated segments (`Category.Sub.Leaf`) made of ASCII letters, 
 - Use **Project > Tools > Regenerate Gameplay Tags Script** to force a rewrite.
 - For CI, run:
   ```bash
-  godot --headless --path . --script res://addons/gameplay_tags/gameplay_tag_codegen_cli.gd -- --check
+  godot --headless --path . --script res://addons/gameplay_tags/codegen/gameplay_tag_codegen_cli.gd -- --check
   ```
   It exits with code `0` when the root and namespace scripts match disk, `1` when files are missing, modified, stale or project settings are invalid (printing the affected lists), and `2` when `--check` is missing. It never writes or deletes files. Commit the generated files (`tags.gd` and `tags_ns/`) so CI and fresh clones match.
 
@@ -447,8 +451,8 @@ Project tags come first; a non-empty project comment overrides the source commen
 | `Tags` autocomplete is missing | **Project > Tools > Regenerate Gameplay Tags Script**, then reload the project (or check **Project Settings > Gameplay Tags**) |
 | `Refusing to overwrite ...` | The file at `generated_script_path` or in the namespace folder was not generated by the plugin. Change the path or delete the file |
 | A `Tags` class already exists in my project | Change `generated_class_name` |
-| CI `--check` fails with missing, modified or stale files | Run the editor plugin or **Project > Tools > Regenerate Gameplay Tags Script**, then commit the regenerated `tags.gd` and `tags_ns/` files |
-| A deleted file in `tags_ns/` keeps coming back | That is intentional: generated namespace scripts are healed automatically whenever the editor filesystem changes. Change tags in Project Settings instead of editing generated files |
+| CI `--check` fails with missing, modified or stale files | Run the editor plugin or **Project > Tools > Regenerate Gameplay Tags Script**, then commit the regenerated `generated/tags.gd` and `generated/tags_ns/` files |
+| A deleted file in `generated/tags_ns/` keeps coming back | That is intentional: generated namespace scripts are healed automatically whenever the editor filesystem changes. Change tags in Project Settings instead of editing generated files |
 | Every enemy shares the same tags | Containers are *Local to Scene* by default. For intentional sharing, create the container in code and set `resource_local_to_scene = false` (assigning one resource to two properties shares it) |
 | A tag is orange in the Inspector | It is not in `registered_tags`. Register it with **New tag** or fix the name |
 | Rename did not update my code | Only direct generated constants and exact quoted tag strings are rewritten. Dynamically built names and local aliases must be updated manually; use **Find Usages...** to see what the index detects |

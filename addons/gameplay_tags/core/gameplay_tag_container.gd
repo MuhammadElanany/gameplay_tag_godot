@@ -62,8 +62,8 @@ signal tags_changed
 ## Emitted when [method send_event] is called to dispatch transient, non-persistent tag events.
 signal gameplay_event(event_tag: StringName, payload: Variant)
 
-const _Settings := preload("res://addons/gameplay_tags/gameplay_tag_settings.gd")
-const _Registry := preload("res://addons/gameplay_tags/gameplay_tag_registry.gd")
+const _Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")
+const _Registry := preload("res://addons/gameplay_tags/core/gameplay_tag_registry.gd")
 
 ## Upper bound for a single tag's stack count (protects against corrupt or malicious payloads).
 const MAX_STACK_COUNT: int = 1_000_000

@@ -22,7 +22,7 @@
 - **بحث هرمي وتام.** `has_tag(&"State.Debuff")` تطابق `State.Debuff.Stunned`، و`has_tag_exact()` تفحص الـ Tag نفسه فقط. تخزّن الحاوية الـ Tags النشطة الصريحة فقط مع الـ Tags الأب الضمنية منزوعة التكرار، والبحث لا يحجز ذاكرة.
 - **عدّاد تراكمي (Stacks).** إذا طبّق مصدران `State.Debuff.Stunned` وانتهى أحدهما، يبقى الـ Tag نشطًا حتى يزيله المصدر الثاني.
 - **استعلامات قابلة للتركيب.** `GameplayTagQuery` تدعم `ALL` / `ANY` / `NONE` (هرمية أو تامة) مع `AND` / `OR` / `NOR` المتداخلة، وتُقيَّم بتمريرة واحدة مع short-circuit وبدون allocations. الدورات مرفوضة.
-- **ثوابت آمنة ومقسّمة إلى نطاقات.** يولّد المولّد `tags.gd` مع سكربت لكل namespace في `tags_ns/`. كل namespace يُحمَّل مسبقًا كثابت، فيقدّم GDScript language server إكمالًا تلقائيًا في كل مستوى (`Tags.State.Debuff.` يقترح `SILENCED` و`STUNNED` و`SELF`)، و`SELF` يعطيك الـ Tag الأب الخاص بالـ namespace (`Tags.State.Debuff.SELF`). ولا حاجة إلى Autoload.
+- **ثوابت آمنة ومقسّمة إلى نطاقات.** يولّد المولّد `generated/tags.gd` مع سكربت لكل namespace في `generated/tags_ns/`. كل namespace يُحمَّل مسبقًا كثابت، فيقدّم GDScript language server إكمالًا تلقائيًا في كل مستوى (`Tags.State.Debuff.` يقترح `SILENCED` و`STUNNED` و`SELF`)، و`SELF` يعطيك الـ Tag الأب الخاص بالـ namespace (`Tags.State.Debuff.SELF`). ولا حاجة إلى Autoload.
 - **فهرسة الاستخدامات على مستوى المشروع.** اضغط بالزر الأيمن على أي Tag في المنتقي واختر **Find Usages...**. تفحص الفهرسة ملفات `.gd` و`.tscn` و`.tres` بحثًا عن الثوابت المولَّدة ونصوص الـ Tags المقتبسة الحرفية، ثم تعرض الأعداد لكل ملف.
 - **إعادة تسمية وحذف آمنان.** إعادة تسمية عائلة Tag تعيد كتابة الثوابت المولَّدة المباشرة ونصوص الـ Tags المقتبسة الدقيقة، وتحفظ Redirects للبيانات المتسلسلة القديمة، وتتراجع إذا فشل الحفظ. وحذف عائلة Tag ما زالت مُشارًا إليها ممنوع مع عرض ملخص الاستخدامات.
 - **تكامل مع الـ Inspector.** منتقٍ شجري lazy-load لـ `GameplayTagContainer` و`Array[StringName]` و`StringName` مفرد و`GameplayTagQuery`، مع بحث، وقائمة سياق (Add وRename وDelete وFind Usages...)، وتسجيل Tags جديدة من القائمة نفسها، وتمييز الـ Tags غير المسجّلة باللون البرتقالي، وأيقونة الـ Tag، ودعم تلقائي لـ Undo/Redo.
@@ -49,25 +49,29 @@
 3. أعد تحميل المشروع (**Project > Reload Current Project**).
 4. فعّل **Gameplay Tags Editor** من **Project Settings > Plugins**.
 
-عند التفعيل لأول مرة يُولِّد البلاجين الملف `res://addons/gameplay_tags/tags.gd` وسكربتات الـ namespace الخاصة به في `res://addons/gameplay_tags/tags_ns/`، ويسجّل إعداداته تحت **Project Settings > Gameplay Tags > Config**.
+عند التفعيل لأول مرة يُولِّد البلاجين الملف `res://addons/gameplay_tags/generated/tags.gd` وسكربتات الـ namespace الخاصة به في `res://addons/gameplay_tags/generated/tags_ns/`، ويسجّل إعداداته تحت **Project Settings > Gameplay Tags > Config**.
 
 ```
 res://addons/gameplay_tags/
-├── gameplay_tag_container.gd      # الحالة وقت اللعب
-├── gameplay_tag_query.gd          # استعلامات AND / OR / NOT
-├── gameplay_tag_registry.gd       # واجهة برمجية للسجل الهرمي وقت اللعب
-├── gameplay_tag_settings.gd       # مسارات الإعدادات والتنظيف والـ Redirects
-├── gameplay_tag_codegen.gd        # مولّد الأكواد وفحص السلامة والكتابة الذرية
-├── gameplay_tag_codegen_cli.gd    # نقطة دخول --check للـ CI
-├── gameplay_tag_usage_index.gd    # فاحص وكاتب مراجع الاستخدامات في المشروع
-├── gameplay_tag_table.gd          # مورد جدول Tags قابل لإعادة الاستخدام (مصادر خارجية)
-├── icon.svg                       # أيقونة الـ Tag المستخدمة في المنتقي
 ├── plugin.cfg
 ├── plugin.gd                      # الإعدادات ودورة حياة التوليد التلقائي
-├── tag_inspector_plugin.gd        # يربط الـ Inspector بالمنتقيات
-├── tag_editor_property.gd         # واجهة المنتقي
-├── tags.gd                        # السكربت الجذري المولَّد
-└── tags_ns/                       # سكربتات الـ namespace المولَّدة
+├── icon.svg                       # أيقونة الـ Tag المستخدمة في المنتقي
+├── core/                          # سكربتات وقت اللعب
+│   ├── gameplay_tag_container.gd  # الحالة وقت اللعب
+│   ├── gameplay_tag_query.gd      # استعلامات AND / OR / NOT
+│   ├── gameplay_tag_registry.gd   # واجهة برمجية للسجل الهرمي وقت اللعب
+│   ├── gameplay_tag_settings.gd   # مسارات الإعدادات والتنظيف والـ Redirects
+│   └── gameplay_tag_table.gd      # مورد جدول Tags قابل لإعادة الاستخدام (مصادر خارجية)
+├── editor/                        # سكربتات المحرر فقط
+│   ├── tag_editor_property.gd     # واجهة المنتقي
+│   ├── tag_inspector_plugin.gd    # يربط الـ Inspector بالمنتقيات
+│   └── gameplay_tag_usage_index.gd  # فاحص وكاتب مراجع الاستخدامات في المشروع
+├── codegen/                       # مولّد الأكواد + نقطة دخول CI
+│   ├── gameplay_tag_codegen.gd    # مولّد الأكواد وفحص السلامة والكتابة الذرية
+│   └── gameplay_tag_codegen_cli.gd  # نقطة دخول --check للـ CI
+└── generated/                     # ملفات مولَّدة تلقائيًا (احفظها في المستودع)
+    ├── tags.gd                    # السكربت الجذري المولَّد
+    └── tags_ns/                   # سكربتات الـ namespace المولَّدة
 ```
 
 ## البدء السريع
@@ -273,7 +277,7 @@ print(can_cast.describe())
 ### الثوابت المولَّدة
 
 ```
-res://addons/gameplay_tags/
+res://addons/gameplay_tags/generated/
 ├── tags.gd          # class_name Tags
 └── tags_ns/         # سكربت لكل namespace
     ├── state.gd
@@ -292,7 +296,7 @@ Tags.State.Debuff.STUNNED     # &"State.Debuff.Stunned"
 - يُولَّد `SELF` في كل سكربت namespace عند تفعيل `generate_parent_constants` (الافتراضي)، فيعمل أي مسار أب كـ Tag حتى لو لم يُسجَّل صراحة. وعند تعطيله يُولَّد `SELF` فقط للـ namespaces التي هي نفسها Tags مسجّلة.
 - لكل ثابت مولَّد تعليق `##` فيه مسار الـ Tag الكامل، فيظهر في الإكمال التلقائي والتوثيق.
 - ثوابت الـ leaf تكتب مقطع الـ Tag بأحرف كبيرة (`Stunned` -> `STUNNED`، `FireDamage` -> `FIREDAMAGE`، `fire_damage` -> `FIRE_DAMAGE`). وأسماء الـ namespace تأخذ شكل PascalCase لكل مقطع (`state_debuff` -> `StateDebuff`). والمُعرّفات التي تتعارض مع class أصلي أو نوع مدمج أو اسم الـ class المولَّد أو `SELF` أو مع بعضها تحصل على لاحقة `_Tag` أو `_2` و`_3` وهكذا. ولا يتم فصل camelCase لتبقى الأسماء ثابتة بين الإصدارات.
-- توضع سكربتات الـ namespace في `<اسم-المخرَج>_ns/` بجوار السكربت الجذري (`tags.gd` -> `tags_ns/`).
+- توضع سكربتات الـ namespace في `<اسم-المخرَج>_ns/` بجوار السكربت الجذري (`.../generated/tags.gd` -> `.../generated/tags_ns/`).
 - لإعادة التوليد يدويًا: **Project > Tools > Regenerate Gameplay Tags Script**.
 
 ## الإعدادات
@@ -302,7 +306,7 @@ Tags.State.Debuff.STUNNED     # &"State.Debuff.Stunned"
 | الإعداد | الافتراضي | الوصف |
 |---|---|---|
 | `registered_tags` | قائمة أمثلة | كل الـ Tags المسجّلة (`PackedStringArray`). التكرارات والنقاط الشاردة تُنظَّف تلقائيًا |
-| `generated_script_path` | `res://addons/gameplay_tags/tags.gd` | مكان كتابة السكربت الجذري. يجب أن يبدأ بـ `res://` وينتهي بـ `.gd`؛ وتوضع سكربتات الـ namespace في مجلد `<الاسم>_ns/` مجاور |
+| `generated_script_path` | `res://addons/gameplay_tags/generated/tags.gd` | مكان كتابة السكربت الجذري. يجب أن يبدأ بـ `res://` وينتهي بـ `.gd`؛ وتوضع سكربتات الـ namespace في مجلد `<الاسم>_ns/` مجاور |
 | `generate_parent_constants` | `true` | توليد `SELF` للـ namespaces الأب الضمنية أيضًا (الـ namespaces المسجّلة كـ Tags تحصل على `SELF` دائمًا) |
 | `generated_class_name` | `Tags` | اسم الـ class للسكربت الجذري المولَّد. غيّره إذا كان في مشروعك class باسم `Tags` |
 | `redirects` | `{}` | خريطة `"الاسم القديم": "الاسم الجديد"` تُطبَّق عند تحميل البيانات المتسلسلة |
@@ -321,7 +325,7 @@ Tags.State.Debuff.STUNNED     # &"State.Debuff.Stunned"
 - استخدم **Project > Tools > Regenerate Gameplay Tags Script** لفرض إعادة الكتابة.
 - للـ CI شغّل:
   ```bash
-  godot --headless --path . --script res://addons/gameplay_tags/gameplay_tag_codegen_cli.gd -- --check
+  godot --headless --path . --script res://addons/gameplay_tags/codegen/gameplay_tag_codegen_cli.gd -- --check
   ```
   يخرج بالرمز `0` عندما تطابق السكربتات الجذرية والـ namespace القرص، وبالرمز `1` عند وجود ملفات ناقصة أو معدَّلة أو قديمة أو إعدادات مشروع غير صالحة (مع طباعة القوائم المتأثرة)، وبالرمز `2` عند غياب `--check`. ولا يكتب أو يحذف أي ملف. احفظ الملفات المولَّدة (`tags.gd` و`tags_ns/`) في المستودع لتتطابق مع الـ CI والنسخ الجديدة.
 
@@ -447,8 +451,8 @@ Tags المشروع تأتي أولًا؛ والتعليق غير الفارغ �
 | لا يظهر `Tags` في الـ autocomplete | **Project > Tools > Regenerate Gameplay Tags Script** ثم أعد تحميل المشروع (أو تحقق من **Project Settings > Gameplay Tags**) |
 | `Refusing to overwrite ...` | الملف في `generated_script_path` أو في مجلد الـ namespace لم يولّده البلاجين. غيّر المسار أو احذف الملف |
 | يوجد class باسم `Tags` في مشروعي | غيّر `generated_class_name` |
-| فحص CI `--check` يفشل بملفات ناقصة أو معدَّلة أو قديمة | شغّل البلاجين في المحرر أو **Project > Tools > Regenerate Gameplay Tags Script**، ثم احفظ الملفات المولَّدة `tags.gd` و`tags_ns/` |
-| ملف محذوف من `tags_ns/` يعود للظهور | هذا مقصود: تُعالَج سكربتات الـ namespace المولَّدة تلقائيًا عند تغيّر نظام ملفات المحرر. عدّل الـ Tags من Project Settings بدل تحرير الملفات المولَّدة |
+| فحص CI `--check` يفشل بملفات ناقصة أو معدَّلة أو قديمة | شغّل البلاجين في المحرر أو **Project > Tools > Regenerate Gameplay Tags Script**، ثم احفظ الملفات المولَّدة `generated/tags.gd` و`generated/tags_ns/` |
+| ملف محذوف من `generated/tags_ns/` يعود للظهور | هذا مقصود: تُعالَج سكربتات الـ namespace المولَّدة تلقائيًا عند تغيّر نظام ملفات المحرر. عدّل الـ Tags من Project Settings بدل تحرير الملفات المولَّدة |
 | كل الأعداء يتشاركون نفس الـ Tags | الحاويات *Local to Scene* افتراضيًا. للمشاركة المقصودة أنشئ الحاوية في الكود واضبط `resource_local_to_scene = false` (إسناد نفس الـ Resource لخاصيتين يشاركه بينهما) |
 | Tag برتقالي في الـ Inspector | غير موجود في `registered_tags`. سجّله من خانة **New tag** أو صحّح الاسم |
 | إعادة التسمية لم تحدّث الكود | تُعاد كتابة الثوابت المولَّدة المباشرة ونصوص الـ Tags المقتبسة الدقيقة فقط. الأسماء المبنية ديناميكيًا والـ aliases المحلية يجب تحديثها يدويًا؛ استخدم **Find Usages...** لرؤية ما تكتشفه الفهرسة |

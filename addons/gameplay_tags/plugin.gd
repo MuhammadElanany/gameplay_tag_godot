@@ -14,12 +14,12 @@
 ## editor filesystem changes, the plugin rechecks its generated files and heals a deleted
 ## namespace script without waiting for another tag edit.[br][br]
 ## [b]CI drift check:[/b] run
-## [code]godot --headless --path . --script res://addons/gameplay_tags/gameplay_tag_codegen_cli.gd -- --check[/code]
+## [code]godot --headless --path . --script res://addons/gameplay_tags/codegen/gameplay_tag_codegen_cli.gd -- --check[/code]
 ## to verify generated files match disk without writing anything.
 extends EditorPlugin
 
-const _Settings := preload("res://addons/gameplay_tags/gameplay_tag_settings.gd")
-const _Codegen := preload("res://addons/gameplay_tags/gameplay_tag_codegen.gd")
+const _Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")
+const _Codegen := preload("res://addons/gameplay_tags/codegen/gameplay_tag_codegen.gd")
 ## Label of the editor's Project > Tools menu entry that forces regeneration.
 const TOOL_MENU_LABEL := "Regenerate Gameplay Tags Script"
 
@@ -32,7 +32,7 @@ var _heal_queued: bool = false
 func _enter_tree() -> void:
 	_register_project_settings()
 
-	_inspector_plugin = preload("res://addons/gameplay_tags/tag_inspector_plugin.gd").new()
+	_inspector_plugin = preload("res://addons/gameplay_tags/editor/tag_inspector_plugin.gd").new()
 	add_inspector_plugin(_inspector_plugin)
 
 	add_tool_menu_item(TOOL_MENU_LABEL, _force_regenerate_tags_file)

@@ -2,6 +2,12 @@
 
 جميع التغييرات الملحوظة في هذا البلاجين موثّقة في هذا الملف. الصيغة مبنية على [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) ويتبع المشروع [Semantic Versioning](https://semver.org/spec/v2.0.0.html). النسخة الإنجليزية متاحة في [English](CHANGELOG.md).
 
+## Unreleased
+
+### تغييرات
+- **أُعيد تنظيم البلاجين في مجلدات فرعية.** جُمعت السكربتات المكتوبة يدويًا حسب الوظيفة: `core/` (الحاوية والاستعلام والسجل والإعدادات والجدول) و`editor/` (واجهة المنتقي وبلاجين الـ Inspector وفهرسة الاستخدامات) و`codegen/` (المولّد وCLI). وتبقى `plugin.cfg` و`plugin.gd` و`icon.svg` في جذر البلاجين.
+- **نُقل مخرَج التوليد إلى `generated/`.** المسار الافتراضي لـ `generated_script_path` صار `res://addons/gameplay_tags/generated/tags.gd`، مع اشتقاق سكربتات الـ namespace إلى `res://addons/gameplay_tags/generated/tags_ns/`. المشاريع الموجودة تحتفظ بإعدادها المخزَّن (البلاجين يطبق الافتراضي فقط عند غياب المفتاح)، ومسار الـ CLI صار `res://addons/gameplay_tags/codegen/gameplay_tag_codegen_cli.gd`.
+
 ## 1.5.0
 
 ### إضافات

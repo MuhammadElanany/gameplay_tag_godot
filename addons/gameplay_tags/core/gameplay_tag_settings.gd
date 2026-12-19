@@ -3,7 +3,7 @@
 ##
 ## This script is intentionally a plain [RefCounted] without a [code]class_name[/code], so it never
 ## pollutes the global class list. Other scripts load it with
-## [code]const _Settings := preload("res://addons/gameplay_tags/gameplay_tag_settings.gd")[/code].[br][br]
+## [code]const _Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")[/code].[br][br]
 ## It owns these responsibilities:[br]
 ## - The [ProjectSettings] paths used by the addon.[br]
 ## - Reading, normalizing and validating tag definitions (project tags, comments and external tag
@@ -33,7 +33,7 @@ const SETTING_TAG_SOURCES := "gameplay_tags/config/tag_sources"
 const SETTING_STRICT_VALIDATION := "gameplay_tags/config/strict_validation"
 
 ## Default path for the generated root constants script ([code]Tags[/code]).
-const DEFAULT_OUTPUT_PATH := "res://addons/gameplay_tags/tags.gd"
+const DEFAULT_OUTPUT_PATH := "res://addons/gameplay_tags/generated/tags.gd"
 ## Default [code]class_name[/code] of the generated root constants script.
 const DEFAULT_CLASS_NAME := "Tags"
 ## First line of every generated file. Files without it are never overwritten.

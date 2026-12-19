@@ -6,6 +6,6 @@ extends RefCounted
 const SELF: StringName = &"Attribute"
 
 ## Attribute.Health
-const Health = preload("res://addons/gameplay_tags/tags_ns/attribute_health.gd")
+const Health = preload("res://addons/gameplay_tags/generated/tags_ns/attribute_health.gd")
 ## Attribute.Speed
 const SPEED: StringName = &"Attribute.Speed"

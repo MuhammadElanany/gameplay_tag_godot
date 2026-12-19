@@ -6,6 +6,6 @@ extends RefCounted
 const SELF: StringName = &"Ability"
 
 ## Ability.Magic
-const Magic = preload("res://addons/gameplay_tags/tags_ns/ability_magic.gd")
+const Magic = preload("res://addons/gameplay_tags/generated/tags_ns/ability_magic.gd")
 ## Ability.Movement
-const Movement = preload("res://addons/gameplay_tags/tags_ns/ability_movement.gd")
+const Movement = preload("res://addons/gameplay_tags/generated/tags_ns/ability_movement.gd")
