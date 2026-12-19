@@ -14,17 +14,21 @@ extends RefCounted
 const SETTING_TAGS := "gameplay_tags/config/registered_tags"
 ## Path of the generated constants script.
 const SETTING_OUTPUT_PATH := "gameplay_tags/config/generated_script_path"
-## When enabled, parent tags (e.g. [code]State.Debuff[/code]) also get a constant.
+## When enabled, every namespace script also exposes a [code]SELF[/code] constant
+## (e.g. [code]Tags.State.Debuff.SELF[/code] = [code]&"State.Debuff"[/code]).
 const SETTING_INCLUDE_PARENTS := "gameplay_tags/config/generate_parent_constants"
 ## [code]class_name[/code] of the generated script (default [code]Tags[/code]).
 const SETTING_CLASS_NAME := "gameplay_tags/config/generated_class_name"
 ## [Dictionary] mapping old tag names to new ones, applied when loading serialized data.
 const SETTING_REDIRECTS := "gameplay_tags/config/redirects"
 
+## Default path for the generated root constants script ([code]Tags[/code]).
 const DEFAULT_OUTPUT_PATH := "res://addons/gameplay_tags/tags.gd"
+## Default [code]class_name[/code] of the generated root constants script.
 const DEFAULT_CLASS_NAME := "Tags"
 ## First line of every generated file. Files without it are never overwritten.
 const GENERATED_HEADER := "# AUTO-GENERATED FILE - DO NOT EDIT MANUALLY"
+## Maximum redirect chain length followed by [method resolve_redirect] before warning.
 const MAX_REDIRECT_HOPS: int = 8
 
 static var _redirects: Dictionary[StringName, StringName] = {}
@@ -90,22 +94,25 @@ static func get_registered_lookup() -> Dictionary:
 
 
 ## Adds [param tag] to the registered tags and saves the project. Returns [code]true[/code] on success
-## (also when the tag was already registered). Editor use only.
+## (also when the tag was already registered). Invalid formats are rejected. Editor use only.
 static func register_tag(tag: String) -> bool:
 	var normalized := normalize_tag(tag)
-	if normalized.is_empty():
+	if not is_valid_tag(normalized):
 		return false
 
 	var current := get_registered_tags()
 	if current.has(normalized):
 		return true
 
+	var previous := current.duplicate()
 	current.append(normalized)
 	ProjectSettings.set_setting(SETTING_TAGS, current)
 	invalidate_cache()
 
 	var err: Error = ProjectSettings.save()
 	if err != OK:
+		ProjectSettings.set_setting(SETTING_TAGS, previous)
+		invalidate_cache()
 		push_error("GameplayTags: Failed to save project settings (Error: %d)." % err)
 		return false
 	return true

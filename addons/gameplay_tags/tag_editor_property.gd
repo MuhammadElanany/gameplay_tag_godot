@@ -7,20 +7,37 @@
 ## - The tree is built on the first click only and collapsed to the current selection.[br]
 ## - Tags that are not registered in [ProjectSettings] are shown in orange (typos, renamed tags).[br]
 ## - New tags can be registered directly from the popup (saved to [ProjectSettings] immediately).[br]
+## - Rename and delete actions report project usages from [GameplayTagUsageIndex]; renaming
+##   rewrites direct generated constants and quoted tag strings in [code].gd[/code],
+##   [code].tscn[/code] and [code].tres[/code] files.[br]
+## - A [b]Find Usages...[/b] context action lists every matching file and reference count.[br]
+## - Tag buttons and pills use the addon's tag icon ([code]res://addons/gameplay_tags/icon.svg[/code]).[br]
 ## - The popup flips upwards when there is no room below the button.[br]
 ## - Pill buttons are pooled and reused instead of being freed and recreated.
 extends EditorProperty
 
 const _Settings := preload("res://addons/gameplay_tags/gameplay_tag_settings.gd")
+const _UsageIndex := preload("res://addons/gameplay_tags/gameplay_tag_usage_index.gd")
+const _ICON := preload("res://addons/gameplay_tags/icon.svg")
 
+## Minimum width of the tag picker popup.
 const POPUP_MIN_WIDTH: int = 300
+## Height of the tag picker popup.
 const POPUP_HEIGHT: int = 380
+## Font color for tags that are not registered in Project Settings.
 const UNREGISTERED_COLOR := Color(1.0, 0.62, 0.42)
+## Font color for error messages in the picker status line.
 const ERROR_COLOR := Color(1.0, 0.45, 0.4)
+## Font color for success messages in the picker status line.
 const SUCCESS_COLOR := Color(0.55, 0.9, 0.6)
+## Context menu id for adding a child tag.
 const CONTEXT_ADD := 0
+## Context menu id for renaming a tag family.
 const CONTEXT_RENAME := 1
+## Context menu id for deleting a tag family.
 const CONTEXT_DELETE := 2
+## Context menu id for showing the usage report dialog.
+const CONTEXT_FIND_USAGES := 3
 
 var _single_mode: bool = false
 
@@ -38,9 +55,14 @@ var _context_menu: PopupMenu
 var _rename_dialog: ConfirmationDialog
 var _rename_edit: LineEdit
 var _delete_dialog: ConfirmationDialog
+var _usage_dialog: AcceptDialog
+var _usage_text: TextEdit
 var _context_tag: StringName = &""
+var _pending_rename_tag: StringName = &""
 var _pending_delete_tag: StringName = &""
 var _new_tag_parent: StringName = &""
+var _rename_base_text: String = ""
+var _delete_base_text: String = ""
 
 var _selected_set: Dictionary = {} # { StringName: true }
 var _item_by_tag: Dictionary = {}  # { StringName: TreeItem }
@@ -58,6 +80,8 @@ func _init(single_mode: bool = false) -> void:
 
 		_open_button = Button.new()
 		_open_button.text = "None (Select Tag...)"
+		_open_button.icon = _ICON
+		_open_button.add_theme_constant_override("icon_max_width", 16)
 		_open_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_open_button.clip_text = true
 		_open_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -74,6 +98,8 @@ func _init(single_mode: bool = false) -> void:
 	else:
 		_open_button = Button.new()
 		_open_button.text = "Select Tags..."
+		_open_button.icon = _ICON
+		_open_button.add_theme_constant_override("icon_max_width", 16)
 		_open_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_open_button.clip_text = true
 		_open_button.pressed.connect(_on_open_button_pressed)
@@ -151,14 +177,14 @@ func _on_open_button_pressed() -> void:
 
 
 func _show_popup() -> void:
-	# get_screen_position() بترجع إحداثيات الشاشة، أو إحداثيات الـ viewport لو المحرر بيدمج
-	# النوافذ الفرعية. وده بالظبط الإحداثيات اللي popup() متوقعاها في الحالتين.
+	# get_screen_position() returns screen coordinates, or viewport coordinates when the editor
+	# embeds subwindows. popup() expects exactly those coordinates in both cases.
 	var btn_rect := Rect2(_open_button.get_screen_position(), _open_button.size)
 	var popup_width: int = maxi(int(btn_rect.size.x), POPUP_MIN_WIDTH)
 	var bounds: Rect2i = _get_popup_bounds()
 
 	var pos := Vector2i(int(btn_rect.position.x), int(btn_rect.end.y) + 2)
-	# لو مفيش مكان تحت الزر، القائمة تتفتح لفوق.
+	# If there is no room below the button, open the menu upwards instead.
 	if pos.y + POPUP_HEIGHT > bounds.end.y:
 		pos.y = maxi(bounds.position.y, int(btn_rect.position.y) - POPUP_HEIGHT - 2)
 	pos.x = clampi(pos.x, bounds.position.x, maxi(bounds.position.x, bounds.end.x - popup_width))
@@ -166,7 +192,8 @@ func _show_popup() -> void:
 	_popup.popup(Rect2i(pos, Vector2i(popup_width, POPUP_HEIGHT)))
 
 
-# المساحة المتاحة للقائمة: حجم نافذة المحرر لو النوافذ الفرعية مدمجة، وإلا مساحة الشاشة المتاحة.
+# Available area for the popup: the editor window size when subwindows are embedded,
+# otherwise the usable bounds of the screen the editor is on.
 func _get_popup_bounds() -> Rect2i:
 	var window: Window = get_window()
 	if window == null:
@@ -218,12 +245,14 @@ func _build_popup_ui() -> void:
 	_context_menu.add_item("Add", CONTEXT_ADD)
 	_context_menu.add_item("Delete", CONTEXT_DELETE)
 	_context_menu.add_item("Rename", CONTEXT_RENAME)
+	_context_menu.add_item("Find Usages...", CONTEXT_FIND_USAGES)
 	_context_menu.id_pressed.connect(_on_context_menu_id_pressed)
 	_popup.add_child(_context_menu)
 
 	_rename_dialog = ConfirmationDialog.new()
 	_rename_dialog.title = "Rename Gameplay Tag"
 	_rename_dialog.ok_button_text = "Rename"
+	_rename_dialog.dialog_hide_on_ok = false
 	_rename_edit = LineEdit.new()
 	_rename_edit.custom_minimum_size = Vector2(300, 0)
 	_rename_edit.placeholder_text = "New tag name"
@@ -235,8 +264,18 @@ func _build_popup_ui() -> void:
 	_delete_dialog = ConfirmationDialog.new()
 	_delete_dialog.title = "Delete Gameplay Tag"
 	_delete_dialog.ok_button_text = "Delete"
+	_delete_dialog.dialog_hide_on_ok = false
 	_delete_dialog.confirmed.connect(_on_delete_confirmed)
 	add_child(_delete_dialog)
+
+	_usage_dialog = AcceptDialog.new()
+	_usage_dialog.title = "Gameplay Tag Usages"
+	_usage_text = TextEdit.new()
+	_usage_text.editable = false
+	_usage_text.selecting_enabled = true
+	_usage_text.custom_minimum_size = Vector2(620, 360)
+	_usage_dialog.add_child(_usage_text)
+	add_child(_usage_dialog)
 
 	var add_bar := HBoxContainer.new()
 	vbox.add_child(add_bar)
@@ -306,7 +345,7 @@ func _sync_tree_checks() -> void:
 		item.set_checked(0, _selected_set.has(tag_sn))
 
 
-# يطوي كل الفروع ويفتح بس الفروع اللي فيها تاجات متحددة.
+# Collapses every branch, then expands only the branches that contain a selected tag.
 func _collapse_to_selection() -> void:
 	if not _tree_built:
 		return
@@ -436,38 +475,103 @@ func _on_context_menu_id_pressed(id: int) -> void:
 			_show_status("Enter a child name, then click Add.", false)
 			_new_tag_edit.grab_focus.call_deferred()
 		CONTEXT_RENAME:
-			var path_parts := String(_context_tag).split(".", false)
-			_rename_edit.text = path_parts[path_parts.size() - 1]
-			_rename_dialog.dialog_text = "Rename '%s' and its descendants. Enter a single segment name:" % String(_context_tag)
+			var tag_path: String = String(_context_tag)
+			var parts := tag_path.split(".", false)
+			_rename_edit.text = parts[parts.size() - 1]
+			var usage: Dictionary = _scan_usage(tag_path)["usage"]
+			var summary: String = _UsageIndex.format_usage_summary(usage)
+			if int(usage["count"]) > 0:
+				summary += "\nRenaming will rewrite direct generated constants and quoted tag strings in those files. Dynamically built names are not updated."
+			_rename_base_text = "Rename '%s' and its descendants. Enter a single segment name:\n\n%s" % [tag_path, summary]
+			_pending_rename_tag = _context_tag
+			_rename_dialog.dialog_text = _rename_base_text
 			_rename_dialog.popup_centered()
 			_rename_edit.grab_focus()
 			_rename_edit.select_all()
 		CONTEXT_DELETE:
+			var tag_path: String = String(_context_tag)
+			var usage: Dictionary = _scan_usage(tag_path)["usage"]
+			var summary: String = _UsageIndex.format_usage_summary(usage)
+			var ok_button: Button = _delete_dialog.get_ok_button()
+			if int(usage["count"]) > 0:
+				_delete_base_text = "Cannot delete '%s' and its descendants: the tag family is still referenced.\n\n%s\n\nUse Rename to update direct references, or remove them manually. Use Find Usages... for the file list." % [tag_path, summary]
+				ok_button.disabled = true
+				ok_button.tooltip_text = "Deletion is blocked while the tag family is referenced in project files."
+			else:
+				_delete_base_text = "Delete '%s' and all of its descendant tags?\n\n%s" % [tag_path, summary]
+				ok_button.disabled = false
+				ok_button.tooltip_text = ""
 			_pending_delete_tag = _context_tag
-			_delete_dialog.dialog_text = "Delete '%s' and all of its descendant tags?" % String(_context_tag)
+			_delete_dialog.dialog_text = _delete_base_text
 			_delete_dialog.popup_centered()
+		CONTEXT_FIND_USAGES:
+			var tag_path: String = String(_context_tag)
+			var scan: Dictionary = _scan_usage(tag_path)
+			_usage_dialog.title = "Gameplay Tag Usages - %s" % tag_path
+			_usage_text.text = _UsageIndex.format_usage_details(scan["index"], tag_path)
+			_usage_dialog.popup_centered()
+			_usage_dialog.get_ok_button().grab_focus.call_deferred()
+
+
+func _scan_usage(tag_path: String) -> Dictionary:
+	var index: Dictionary = _UsageIndex.scan_project()
+	return {
+		"index": index,
+		"usage": _UsageIndex.get_family_usage(index, tag_path),
+	}
 
 
 func _on_rename_submitted(_text: String) -> void:
 	_on_rename_confirmed()
-	_rename_dialog.hide()
 
 
 func _on_rename_confirmed() -> void:
+	# Enter in the text field and a dialog confirmation can both arrive; process the rename once.
+	if _pending_rename_tag.is_empty():
+		return
 	var new_segment: String = _Settings.normalize_tag(_rename_edit.text)
 	if new_segment.is_empty() or new_segment.contains(".") or not _Settings.is_valid_tag(new_segment):
-		_show_status("Enter a valid single tag name (letters, digits, underscores).", true)
+		var validation_error: String = "Enter a valid single tag name (letters, digits, underscores)."
+		_rename_dialog.dialog_text = _rename_base_text + "\n\nError: " + validation_error
+		_show_status(validation_error, true)
 		return
-	var old_path: String = String(_context_tag)
+	var old_path: String = String(_pending_rename_tag)
 	var last_dot: int = old_path.rfind(".")
 	var parent_path: String = old_path.substr(0, last_dot) if last_dot >= 0 else ""
 	var new_path: String = new_segment if parent_path.is_empty() else "%s.%s" % [parent_path, new_segment]
 	if new_path == old_path:
-		return
-	if not _rename_tag_family(old_path, new_path):
-		_show_status("Could not rename: the new tag path already exists or could not be saved.", true)
+		_pending_rename_tag = &""
+		_rename_dialog.hide()
 		return
 
+	var tags: PackedStringArray = _Settings.get_registered_tags()
+	var replacements: Dictionary[String, String] = _build_rename_replacements(tags, old_path, new_path)
+	if replacements.is_empty():
+		var conflict_error: String = "Could not rename: '%s' already exists or no registered tag matches." % new_path
+		_rename_dialog.dialog_text = _rename_base_text + "\n\nError: " + conflict_error
+		_show_status(conflict_error, true)
+		return
+
+	var generated_class: String = String(ProjectSettings.get_setting(_Settings.SETTING_CLASS_NAME, _Settings.DEFAULT_CLASS_NAME))
+	var include_parents: bool = bool(ProjectSettings.get_setting(_Settings.SETTING_INCLUDE_PARENTS, true))
+	var rename_result: Dictionary = _UsageIndex.rename_references(old_path, new_path, tags, generated_class, include_parents)
+	var rename_error: String = String(rename_result["error"])
+	if not rename_error.is_empty():
+		_rename_dialog.dialog_text = _rename_base_text + "\n\nError: " + rename_error
+		_show_status(rename_error, true)
+		return
+	if not _rename_tag_family(old_path, new_path, replacements):
+		var restore_result: Dictionary = _UsageIndex.restore_files(rename_result["originals"])
+		var save_error: String = "Could not rename: the new tag path could not be saved."
+		var restore_error: String = String(restore_result["error"])
+		if not restore_error.is_empty():
+			save_error += " Failed to restore rewritten files: %s" % restore_error
+		_rename_dialog.dialog_text = _rename_base_text + "\n\nError: " + save_error
+		_show_status(save_error, true)
+		return
+
+	_pending_rename_tag = &""
+	_rename_dialog.hide()
 	var selected_tags: Array[StringName] = []
 	for tag_variant: Variant in _selected_set.keys():
 		var selected: String = String(tag_variant)
@@ -478,14 +582,35 @@ func _on_rename_confirmed() -> void:
 	for renamed_tag: StringName in selected_tags:
 		_selected_set[renamed_tag] = true
 	_refresh_tag_tree()
-	_show_status("Renamed '%s' to '%s'." % [old_path, new_path], false)
+	var changed_count: int = (rename_result["changed"] as Array).size()
+	var status: String = "Renamed '%s' to '%s'." % [old_path, new_path]
+	if changed_count > 0:
+		status += " Rewrote references in %d file(s)." % changed_count
+	var scan_errors: Array = rename_result["scan_errors"]
+	if not scan_errors.is_empty():
+		status += " %d note(s) during scan; see Find Usages... for details." % scan_errors.size()
+	_show_status(status, false)
 
 
 func _on_delete_confirmed() -> void:
-	var deleted_path: String = String(_pending_delete_tag)
-	if not _delete_tag_family(deleted_path):
-		_show_status("Could not delete the tag family from Project Settings.", true)
+	if _pending_delete_tag.is_empty():
 		return
+	var deleted_path: String = String(_pending_delete_tag)
+	var usage: Dictionary = _scan_usage(deleted_path)["usage"]
+	if int(usage["count"]) > 0:
+		var summary: String = _UsageIndex.format_usage_summary(usage)
+		_delete_base_text = "Cannot delete '%s' and its descendants: the tag family is still referenced.\n\n%s\n\nUse Rename to update direct references, or remove them manually. Use Find Usages... for the file list." % [deleted_path, summary]
+		_delete_dialog.dialog_text = _delete_base_text
+		_delete_dialog.get_ok_button().disabled = true
+		_delete_dialog.get_ok_button().tooltip_text = "Deletion is blocked while the tag family is referenced in project files."
+		return
+	if not _delete_tag_family(deleted_path):
+		var delete_error: String = "Could not delete the tag family from Project Settings."
+		_delete_dialog.dialog_text = _delete_base_text + "\n\nError: " + delete_error
+		_show_status(delete_error, true)
+		return
+	_pending_delete_tag = &""
+	_delete_dialog.hide()
 	for selected_variant: Variant in _selected_set.keys():
 		var selected: String = String(selected_variant)
 		if selected == deleted_path or selected.begins_with(deleted_path + "."):
@@ -494,19 +619,29 @@ func _on_delete_confirmed() -> void:
 	_show_status("Deleted '%s' and its descendants." % deleted_path, false)
 
 
-func _rename_tag_family(old_path: String, new_path: String) -> bool:
-	var tags: PackedStringArray = _Settings.get_registered_tags()
+func _build_rename_replacements(tags: PackedStringArray, old_path: String, new_path: String) -> Dictionary[String, String]:
 	var replacements: Dictionary[String, String] = {}
 	for tag: String in tags:
 		if tag == old_path or tag.begins_with(old_path + "."):
 			replacements[tag] = new_path + tag.substr(old_path.length())
 	if replacements.is_empty():
-		return false
+		return replacements
 	replacements[old_path] = new_path
+	var renamed_values: Dictionary = {}
+	for value: String in replacements.values():
+		renamed_values[value] = true
 	for tag: String in tags:
-		if replacements.values().has(tag) and not replacements.has(tag):
-			return false
+		if renamed_values.has(tag) and not replacements.has(tag):
+			return {}
+	return replacements
 
+
+func _rename_tag_family(old_path: String, new_path: String, replacements: Dictionary[String, String] = {}) -> bool:
+	var tags: PackedStringArray = _Settings.get_registered_tags()
+	if replacements.is_empty():
+		replacements = _build_rename_replacements(tags, old_path, new_path)
+	if replacements.is_empty():
+		return false
 	var renamed_tags := PackedStringArray()
 	for tag: String in tags:
 		renamed_tags.append(replacements.get(tag, tag))
@@ -528,24 +663,45 @@ func _rename_tag_family(old_path: String, new_path: String) -> bool:
 
 
 func _delete_tag_family(tag_path: String) -> bool:
+	var tags: PackedStringArray = _Settings.get_registered_tags()
 	var remaining := PackedStringArray()
 	var removed: bool = false
-	for tag: String in _Settings.get_registered_tags():
+	for tag: String in tags:
 		if tag == tag_path or tag.begins_with(tag_path + "."):
 			removed = true
 		else:
 			remaining.append(tag)
 	if not removed:
 		return false
-	var original_tags: PackedStringArray = _Settings.get_registered_tags()
+	var original_tags: PackedStringArray = tags.duplicate()
+	var original_redirects: Dictionary = ProjectSettings.get_setting(_Settings.SETTING_REDIRECTS, {}).duplicate()
+	var redirects: Dictionary = _strip_redirects_for_family(original_redirects, tag_path)
 	ProjectSettings.set_setting(_Settings.SETTING_TAGS, remaining)
+	if redirects != original_redirects:
+		ProjectSettings.set_setting(_Settings.SETTING_REDIRECTS, redirects)
 	_Settings.invalidate_cache()
 	var save_error: Error = ProjectSettings.save()
 	if save_error != OK:
 		ProjectSettings.set_setting(_Settings.SETTING_TAGS, original_tags)
+		ProjectSettings.set_setting(_Settings.SETTING_REDIRECTS, original_redirects)
 		_Settings.invalidate_cache()
 		return false
 	return true
+
+
+func _strip_redirects_for_family(redirects: Dictionary, tag_path: String) -> Dictionary:
+	var cleaned: Dictionary = {}
+	for old_variant: Variant in redirects:
+		var old_name: String = _Settings.normalize_tag(str(old_variant))
+		var new_name: String = _Settings.normalize_tag(str(redirects[old_variant]))
+		if _is_same_or_descendant(old_name, tag_path) or _is_same_or_descendant(new_name, tag_path):
+			continue
+		cleaned[old_variant] = redirects[old_variant]
+	return cleaned
+
+
+func _is_same_or_descendant(candidate: String, tag_path: String) -> bool:
+	return candidate == tag_path or candidate.begins_with(tag_path + ".")
 
 
 func _refresh_tag_tree() -> void:
@@ -632,7 +788,7 @@ func _rebuild_pills() -> void:
 		pill.tooltip_text = ("Click to remove %s" % String(tag_sn)) if registered else ("Click to remove %s\n(not registered in Project Settings)" % String(tag_sn))
 		_apply_registered_style(pill, registered)
 
-	# البلولات الزيادة بتتخفي بدل ما تتمسح، وتتستخدم تاني لو العدد زاد.
+	# Extra pills are hidden instead of freed and are reused if the tag count grows again.
 	for i: int in range(sorted_keys.size(), _pills.size()):
 		_pills[i].visible = false
 
@@ -640,6 +796,8 @@ func _rebuild_pills() -> void:
 func _get_or_create_pill(index: int) -> Button:
 	while _pills.size() <= index:
 		var pill := Button.new()
+		pill.icon = _ICON
+		pill.add_theme_constant_override("icon_max_width", 12)
 		pill.add_theme_font_size_override("font_size", 11)
 		pill.pressed.connect(_on_pill_pressed.bind(pill))
 		_pills_container.add_child(pill)
@@ -703,7 +861,8 @@ func _filter_recursive(item: TreeItem, query: String) -> bool:
 
 func _on_project_settings_changed() -> void:
 	_tree_built = false
-	# لو الـ popup مفتوح (مثلاً بعد إضافة Tag جديد) نعيد بناء الشجرة فورًا ونحافظ على نص البحث.
+	# When the popup is open (for example after adding a new tag), rebuild the tree immediately
+	# and keep the current filter text.
 	if is_instance_valid(_popup) and _popup.visible:
 		_build_tag_tree()
 		_apply_filter(_search_edit.text)

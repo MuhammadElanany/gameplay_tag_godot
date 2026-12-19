@@ -9,7 +9,9 @@
 ## Hint with [code]@export_custom(PROPERTY_HINT_NONE, "GameplayTag")[/code].
 extends EditorInspectorPlugin
 
+## Internal preload of the picker [EditorProperty] implementation.
 const TagEditorProperty := preload("res://addons/gameplay_tags/tag_editor_property.gd")
+## Property hint string that opts a StringName or Array[StringName] into the tag picker.
 const GAMEPLAY_TAG_HINT := "GameplayTag"
 
 

@@ -2,17 +2,31 @@
 ## Editor plugin entry point for Gameplay Tags.
 ##
 ## Registers the addon settings in [ProjectSettings], attaches the custom [EditorInspectorPlugin],
-## and auto-generates a constants script (default class name [code]Tags[/code]) whenever the
-## registered tags change.[br][br]
-## [b]Safety:[/b] the generator never overwrites a file that does not start with the
-## auto-generated header, so a wrong output path can't destroy one of your scripts.
+## and auto-generates the [code]Tags[/code] script plus its namespace scripts whenever the
+## registered tags change. Each namespace is a preloaded script exposed as a constant, so the
+## GDScript language server resolves the hierarchy and offers context-aware completions (typing
+## [code]Tags.State.[/code] suggests [code]DEAD[/code], [code]Combat[/code], [code]Debuff[/code]
+## and [code]Movement[/code]).[br][br]
+## [b]Safety:[/b] the generator never overwrites or deletes a file that does not start with the
+## auto-generated header, so a wrong output path can't destroy one of your scripts. Generated
+## files are replaced atomically, the codegen version is part of the regeneration state, and
+## deleted or stale namespace files are recreated or removed on the next pass. Whenever the
+## editor filesystem changes, the plugin rechecks its generated files and heals a deleted
+## namespace script without waiting for another tag edit.[br][br]
+## [b]CI drift check:[/b] run
+## [code]godot --headless --path . --script res://addons/gameplay_tags/gameplay_tag_codegen_cli.gd -- --check[/code]
+## to verify generated files match disk without writing anything.
 extends EditorPlugin
 
 const _Settings := preload("res://addons/gameplay_tags/gameplay_tag_settings.gd")
+const _Codegen := preload("res://addons/gameplay_tags/gameplay_tag_codegen.gd")
+## Label of the editor's Project > Tools menu entry that forces regeneration.
 const TOOL_MENU_LABEL := "Regenerate Gameplay Tags Script"
 
 var _inspector_plugin: EditorInspectorPlugin
 var _last_state_hash: int = 0
+var _startup_generation_done: bool = false
+var _heal_queued: bool = false
 
 
 func _enter_tree() -> void:
@@ -25,14 +39,24 @@ func _enter_tree() -> void:
 
 	if not ProjectSettings.settings_changed.is_connected(_on_project_settings_changed):
 		ProjectSettings.settings_changed.connect(_on_project_settings_changed)
+	var fs: EditorFileSystem = EditorInterface.get_resource_filesystem()
+	if fs and not fs.filesystem_changed.is_connected(_on_filesystem_changed):
+		fs.filesystem_changed.connect(_on_filesystem_changed)
 
-	# تأجيل التوليد لتجنب التعارض مع فحص الملفات الأولي في المحرر
+	# Defer generation so it does not race the editor's initial filesystem scan.
 	_generate_tags_file.call_deferred(false)
 
 
 func _exit_tree() -> void:
 	if ProjectSettings.settings_changed.is_connected(_on_project_settings_changed):
 		ProjectSettings.settings_changed.disconnect(_on_project_settings_changed)
+
+	var fs: EditorFileSystem = EditorInterface.get_resource_filesystem()
+	if fs:
+		if fs.filesystem_changed.is_connected(_on_filesystem_changed_after_scan):
+			fs.filesystem_changed.disconnect(_on_filesystem_changed_after_scan)
+		if fs.filesystem_changed.is_connected(_on_filesystem_changed):
+			fs.filesystem_changed.disconnect(_on_filesystem_changed)
 
 	remove_tool_menu_item(TOOL_MENU_LABEL)
 
@@ -72,7 +96,7 @@ func _register_setting(path: String, default_value: Variant, type: int, hint: in
 		"hint": hint,
 		"hint_string": hint_string,
 	})
-	# تظهر في Project Settings من غير ما تحتاج تفعّل Advanced Settings.
+	# Shown in Project Settings without enabling Advanced Settings.
 	ProjectSettings.set_as_basic(path, true)
 
 
@@ -86,6 +110,7 @@ func _force_regenerate_tags_file() -> void:
 
 
 func _generate_tags_file(force: bool) -> void:
+	_startup_generation_done = true
 	var tags: PackedStringArray = _Settings.get_registered_tags()
 	var output_path: String = String(ProjectSettings.get_setting(_Settings.SETTING_OUTPUT_PATH, _Settings.DEFAULT_OUTPUT_PATH)).strip_edges()
 	var include_parents: bool = bool(ProjectSettings.get_setting(_Settings.SETTING_INCLUDE_PARENTS, true))
@@ -100,114 +125,63 @@ func _generate_tags_file(force: bool) -> void:
 		push_error("GameplayTags: '%s' is not a valid class name for the generated script." % generated_class)
 		return
 
-	var current_hash: int = hash([tags, output_path, include_parents, generated_class])
-	if not force and current_hash == _last_state_hash and FileAccess.file_exists(output_path):
+	var namespace_dir: String = _Codegen.namespace_dir_for(output_path)
+	var files: Dictionary = _Codegen.generate_files(tags, generated_class, include_parents, output_path)
+	var current_hash: int = hash([tags, output_path, include_parents, generated_class, _Codegen.CODEGEN_VERSION])
+	if not force and current_hash == _last_state_hash and _Codegen.files_are_current(files, namespace_dir):
+		return
+
+	for raw_tag: String in tags:
+		if not _Settings.is_valid_tag(raw_tag):
+			push_warning("GameplayTags: '%s' contains unsupported characters. Use letters, digits and underscores separated by dots; the generated identifier will drop the rest." % raw_tag)
+
+	var sync_result: Dictionary = _Codegen.sync_files(files, namespace_dir, force)
+	var sync_error: String = String(sync_result["error"])
+	if not sync_error.is_empty():
+		push_error(sync_error)
 		return
 	_last_state_hash = current_hash
 
-	var tag_set: Dictionary = {}
-	for raw_tag: String in tags:
-		if not _Settings.is_valid_tag(raw_tag):
-			push_warning("GameplayTags: '%s' contains unsupported characters. Use letters, digits and underscores separated by dots; the generated constant name will drop the rest." % raw_tag)
-
-		if include_parents:
-			var parts: PackedStringArray = raw_tag.split(".", false)
-			var accumulated: String = ""
-			for i: int in parts.size():
-				accumulated = parts[i] if i == 0 else (accumulated + "." + parts[i])
-				tag_set[accumulated] = true
-		else:
-			tag_set[raw_tag] = true
-
-	var sorted_tags: Array = tag_set.keys()
-	sorted_tags.sort()
-
-	var lines := PackedStringArray([
-		_Settings.GENERATED_HEADER,
-		"# Generated by Gameplay Tags Editor Plugin from ProjectSettings",
-		"class_name %s" % generated_class,
-		"extends RefCounted",
-		"",
-	])
-
-	var used_names: Dictionary = {}
-	var current_root: String = ""
-
-	for tag_variant: Variant in sorted_tags:
-		var tag_str: String = String(tag_variant)
-		var dot_idx: int = tag_str.find(".")
-		var root_name: String = tag_str.substr(0, dot_idx) if dot_idx != -1 else tag_str
-
-		if root_name != current_root:
-			if not current_root.is_empty():
-				lines.append("")
-			lines.append("# %s" % root_name)
-			current_root = root_name
-
-		var const_name: String = _to_const_name(tag_str, used_names)
-		lines.append("## %s" % tag_str)
-		lines.append("const %s: StringName = &\"%s\"" % [const_name, tag_str.c_escape()])
-
-	lines.append("")
-	var new_content: String = "\n".join(lines)
-
-	var existed: bool = FileAccess.file_exists(output_path)
-	if existed:
-		var old_content: String = FileAccess.get_file_as_string(output_path)
-		if not old_content.is_empty() and not old_content.begins_with(_Settings.GENERATED_HEADER):
-			push_error("GameplayTags: Refusing to overwrite '%s' because it was not generated by this plugin. Change '%s' in Project Settings." % [output_path, _Settings.SETTING_OUTPUT_PATH])
-			return
-		if old_content == new_content and not force:
-			return
-
-	var dir_path: String = output_path.get_base_dir()
-	if not DirAccess.dir_exists_absolute(dir_path):
-		DirAccess.make_dir_recursive_absolute(dir_path)
-
-	var file: FileAccess = FileAccess.open(output_path, FileAccess.WRITE)
-	if not file:
-		push_error("GameplayTags: Failed to write %s (Error: %d)" % [output_path, FileAccess.get_open_error()])
-		return
-
-	file.store_string(new_content)
-	file.close()
-
+	var written: Array = sync_result["written"]
+	var needs_scan: bool = bool(sync_result["needs_scan"])
 	var fs: EditorFileSystem = EditorInterface.get_resource_filesystem()
 	if fs:
-		fs.update_file(output_path)
-		if not existed and not fs.is_scanning():
-			fs.scan.call_deferred()
+		for path_variant: Variant in written:
+			var path: String = String(path_variant)
+			if FileAccess.file_exists(path):
+				fs.update_file(path)
+		if needs_scan:
+			_request_filesystem_scan()
 
 
-func _to_const_name(tag_path: String, used_names: Dictionary) -> String:
-	var tokens := PackedStringArray()
-	var prev_underscore: bool = false
+# Re-checks generated files after user filesystem changes (for example after a namespace script
+# is deleted in the FileSystem dock) and queues regeneration when anything is missing or stale.
+func _on_filesystem_changed() -> void:
+	if not _startup_generation_done or _heal_queued:
+		return
+	_heal_queued = true
+	_heal_generated_files.call_deferred()
 
-	for i: int in tag_path.length():
-		var code: int = tag_path.unicode_at(i)
-		var is_alpha: bool = (code >= 65 and code <= 90) or (code >= 97 and code <= 122)
-		var is_digit: bool = (code >= 48 and code <= 57)
 
-		if is_alpha or is_digit:
-			tokens.append(tag_path[i].to_upper())
-			prev_underscore = false
-		elif not prev_underscore and not tokens.is_empty():
-			tokens.append("_")
-			prev_underscore = true
+func _heal_generated_files() -> void:
+	_heal_queued = false
+	if not is_inside_tree():
+		return
+	_generate_tags_file(false)
 
-	var base_name: String = "".join(tokens).trim_suffix("_")
-	if base_name.is_empty():
-		base_name = "TAG"
 
-	var first_code: int = base_name.unicode_at(0)
-	if first_code >= 48 and first_code <= 57:
-		base_name = "_" + base_name
+# Rescans after creating/removing generated files. If the editor is already scanning (usually during
+# startup), wait for that scan to finish so the new files are picked up without a restart.
+func _request_filesystem_scan() -> void:
+	var fs: EditorFileSystem = EditorInterface.get_resource_filesystem()
+	if fs == null:
+		return
+	if fs.is_scanning():
+		if not fs.filesystem_changed.is_connected(_on_filesystem_changed_after_scan):
+			fs.filesystem_changed.connect(_on_filesystem_changed_after_scan, CONNECT_ONE_SHOT)
+		return
+	fs.scan.call_deferred()
 
-	var final_name: String = base_name
-	var suffix: int = 2
-	while used_names.has(final_name):
-		final_name = "%s_%d" % [base_name, suffix]
-		suffix += 1
 
-	used_names[final_name] = true
-	return final_name
+func _on_filesystem_changed_after_scan() -> void:
+	_request_filesystem_scan()
