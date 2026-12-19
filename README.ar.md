@@ -15,18 +15,21 @@
 | أنواع الضرر | `Damage.Element.Fire` |
 | الشروط المعقدة | `AND` / `OR` / `NOT` عبر `GameplayTagQuery` |
 
-تُدار الـ Tags مركزيًا من **Project Settings**، وتُختار من شجرة داخل **Inspector**، وتُولَّد تلقائيًا كثوابت GDScript (`Tags.STATE_DEBUFF_STUNNED`) بحيث يتحول الخطأ الإملائي إلى خطأ يظهر مباشرة بدل أن يمر بصمت.
+تُدار الـ Tags مركزيًا من **Project Settings**، وتُختار من شجرة داخل **Inspector**، وتُولَّد تلقائيًا كثوابت GDScript مقسّمة إلى نطاقات (`Tags.State.Debuff.STUNNED`) بحيث يتحول الخطأ الإملائي إلى خطأ يظهر مباشرة بدل أن يمر بصمت.
 
 ## المميزات
 
-- **بحث هرمي وتام بتعقيد O(1).** `has_tag(&"State.Debuff")` تطابق `State.Debuff.Stunned`. فهرس داخلي للأسلاف يعني لا حلقات تكرار ولا نصوص مؤقتة أثناء اللعب.
+- **بحث هرمي وتام.** `has_tag(&"State.Debuff")` تطابق `State.Debuff.Stunned`، و`has_tag_exact()` تفحص الـ Tag نفسه فقط. تخزّن الحاوية الـ Tags النشطة الصريحة فقط مع الـ Tags الأب الضمنية منزوعة التكرار، والبحث لا يحجز ذاكرة.
 - **عدّاد تراكمي (Stacks).** إذا طبّق مصدران `State.Debuff.Stunned` وانتهى أحدهما، يبقى الـ Tag نشطًا حتى يزيله المصدر الثاني.
 - **استعلامات قابلة للتركيب.** `GameplayTagQuery` تدعم `ALL` / `ANY` / `NONE` (هرمية أو تامة) مع `AND` / `OR` / `NOR` المتداخلة، وتُقيَّم بتمريرة واحدة مع short-circuit وبدون allocations. الدورات مرفوضة.
-- **ثوابت آمنة من الأخطاء.** ملف `tags.gd` يُولَّد من Project Settings شاملًا الـ Tags الأب، ولا يحتاج Autoload.
-- **تكامل مع الـ Inspector.** منتقٍ شجري يُبنى عند أول ضغطة لـ `GameplayTagContainer` و`Array[StringName]` و`StringName` مفرد و`GameplayTagQuery`، مع بحث، وإضافة Tag جديد من القائمة نفسها، وتمييز الـ Tags غير المسجّلة، ودعم Undo/Redo تلقائي.
-- **إشارات تفاعلية.** `tag_added` و`tag_removed` و`tag_count_changed` و`tags_changed`، بالإضافة إلى `gameplay_event` للأحداث اللحظية غير المخزّنة.
-- **مناسب للشبكة والحفظ.** صيغة مدمجة عبر `PackedStringArray` (`"Tag*N"`)، و`apply_packed_array()` تطلق الإشارات للفروقات الفعلية فقط.
-- **إعادة تسمية آمنة.** جدول Redirects يحوّل الأسماء القديمة إلى الجديدة عند تحميل البيانات المتسلسلة.
+- **ثوابت آمنة ومقسّمة إلى نطاقات.** يولّد المولّد `tags.gd` مع سكربت لكل namespace في `tags_ns/`. كل namespace يُحمَّل مسبقًا كثابت، فيقدّم GDScript language server إكمالًا تلقائيًا في كل مستوى (`Tags.State.Debuff.` يقترح `SILENCED` و`STUNNED` و`SELF`)، و`SELF` يعطيك الـ Tag الأب الخاص بالـ namespace (`Tags.State.Debuff.SELF`). ولا حاجة إلى Autoload.
+- **فهرسة الاستخدامات على مستوى المشروع.** اضغط بالزر الأيمن على أي Tag في المنتقي واختر **Find Usages...**. تفحص الفهرسة ملفات `.gd` و`.tscn` و`.tres` بحثًا عن الثوابت المولَّدة ونصوص الـ Tags المقتبسة الحرفية، ثم تعرض الأعداد لكل ملف.
+- **إعادة تسمية وحذف آمنان.** إعادة تسمية عائلة Tag تعيد كتابة الثوابت المولَّدة المباشرة ونصوص الـ Tags المقتبسة الدقيقة، وتحفظ Redirects للبيانات المتسلسلة القديمة، وتتراجع إذا فشل الحفظ. وحذف عائلة Tag ما زالت مُشارًا إليها ممنوع مع عرض ملخص الاستخدامات.
+- **تكامل مع الـ Inspector.** منتقٍ شجري lazy-load لـ `GameplayTagContainer` و`Array[StringName]` و`StringName` مفرد و`GameplayTagQuery`، مع بحث، وقائمة سياق (Add وRename وDelete وFind Usages...)، وتسجيل Tags جديدة من القائمة نفسها، وتمييز الـ Tags غير المسجّلة باللون البرتقالي، وأيقونة الـ Tag، ودعم تلقائي لـ Undo/Redo.
+- **إشارات تفاعلية.** `tag_added` و`tag_removed` و`tag_count_changed` و`tags_changed`، بالإضافة إلى `gameplay_event` للأحداث اللحظية غير المخزّنة. وتُرسل الإشارات بالترتيب؛ والتعديلات التي يجريها المستمعون أثناء التسليم تُطابَق (queued) وتُسلَّم بعد الدفعة الحالية.
+- **مناسب للشبكة والحفظ.** صيغة `PackedStringArray` مدمجة ومرتبة (`"Tag*N"`) مع قبول الصيغة القديمة المكررة، و`apply_packed_array()` تطلق الإشارات للفروقات الفعلية فقط.
+- **توليد أكواد محصَّن.** تُكتب الملفات المولَّدة ذريًا (atomic)، ولا يكتب المولّد فوق أو يحذف أي ملف لا يبدأ بترويسة auto-generated، ويتحقق من وجود كل الملفات المتوقعة قبل التخطي، ويعالج سكربتات الـ namespace المحذوفة أثناء الجلسة، ويُدخل إصدار الـ codegen في حالة إعادة التوليد. مع أمر CI للتحقق من الانحراف.
+- **إعادة تسمية آمنة (Redirects).** جدول Redirects يحوّل أسماء الـ Tags القديمة إلى الجديدة عند تحميل البيانات المتسلسلة.
 - **توثيق داخل المحرر.** كل عضو عام له تعليقات `##` تظهر في مساعدة F1.
 
 ## المتطلبات
@@ -43,19 +46,23 @@
 3. أعد تحميل المشروع (**Project > Reload Current Project**).
 4. فعّل **Gameplay Tags Editor** من **Project Settings > Plugins**.
 
-عند التفعيل لأول مرة يُولِّد البلاجين الملف `res://addons/gameplay_tags/tags.gd` ويسجّل إعداداته تحت **Project Settings > Gameplay Tags > Config**.
+عند التفعيل لأول مرة يُولِّد البلاجين الملف `res://addons/gameplay_tags/tags.gd` وسكربتات الـ namespace الخاصة به في `res://addons/gameplay_tags/tags_ns/`، ويسجّل إعداداته تحت **Project Settings > Gameplay Tags > Config**.
 
 ```
 res://addons/gameplay_tags/
-├── gameplay_tag_container.gd   # الحالة وقت اللعب
-├── gameplay_tag_query.gd       # استعلامات AND / OR / NOT
-├── gameplay_tag_settings.gd    # مسارات الإعدادات والتنظيف والـ Redirects
+├── gameplay_tag_container.gd      # الحالة وقت اللعب
+├── gameplay_tag_query.gd          # استعلامات AND / OR / NOT
+├── gameplay_tag_settings.gd       # مسارات الإعدادات والتنظيف والـ Redirects
+├── gameplay_tag_codegen.gd        # مولّد الأكواد وفحص السلامة والكتابة الذرية
+├── gameplay_tag_codegen_cli.gd    # نقطة دخول --check للـ CI
+├── gameplay_tag_usage_index.gd    # فاحص وكاتب مراجع الاستخدامات في المشروع
+├── icon.svg                       # أيقونة الـ Tag المستخدمة في المنتقي
 ├── plugin.cfg
-├── plugin.gd                   # الإعدادات وتوليد tags.gd
-├── tag_inspector_plugin.gd     # يربط الـ Inspector بالمنتقيات
-├── tag_editor_property.gd      # واجهة المنتقي
-├── LICENSE
-└── tags.gd                     # يُولَّد تلقائيًا
+├── plugin.gd                      # الإعدادات ودورة حياة التوليد التلقائي
+├── tag_inspector_plugin.gd        # يربط الـ Inspector بالمنتقيات
+├── tag_editor_property.gd         # واجهة المنتقي
+├── tags.gd                        # السكربت الجذري المولَّد
+└── tags_ns/                       # سكربتات الـ namespace المولَّدة
 ```
 
 ## البدء السريع
@@ -73,12 +80,12 @@ func _ready() -> void:
 	tags.tag_count_changed.connect(_on_stacks_changed)
 
 func stun(duration: float) -> void:
-	tags.add_tag(Tags.STATE_DEBUFF_STUNNED)
+	tags.add_tag(Tags.State.Debuff.STUNNED)
 	await get_tree().create_timer(duration).timeout
-	tags.remove_tag(Tags.STATE_DEBUFF_STUNNED)
+	tags.remove_tag(Tags.State.Debuff.STUNNED)
 
 func try_cast() -> void:
-	if tags.has_tag(Tags.STATE_DEBUFF):          # أي Debuff (مطابقة هرمية)
+	if tags.has_tag(Tags.State.Debuff.SELF):     # أي Debuff (مطابقة هرمية)
 		return
 	if tags.matches_query(can_cast):
 		cast_fireball()
@@ -121,7 +128,7 @@ func can_apply(target_tags: GameplayTagContainer) -> bool:
 ```gdscript
 tags.gameplay_event.connect(func(event_tag: StringName, payload: Variant) -> void:
 	if event_tag == &"Event.Hit":
-		print("Hit for ", payload["damage"]))
+		print("Hit for ", payload["damage"])
 
 tags.send_event(&"Event.Hit", {"damage": 12})   # لا يُخزَّن داخل الحاوية
 ```
@@ -135,17 +142,52 @@ tags.send_event(&"Event.Hit", {"damage": 12})   # لا يُخزَّن داخل �
 | `@export var gameplay_tag: StringName` | منتقٍ لـ Tag واحد (حسب الاسم) |
 | `@export_custom(PROPERTY_HINT_NONE, "GameplayTag") var ts: Array[StringName]` | منتقٍ متعدد الاختيار |
 | `@export var gameplay_tags: Array[StringName]` | منتقٍ متعدد الاختيار (حسب الاسم) |
-| `@export var q: GameplayTagQuery` | محرر الاستعلام (يعرض `tags` أو `sub_queries` حسب النوع) |
+| `@export var q: GameplayTagQuery` | محرر الاستعلام (يعرض `tags` أو `sub_queries` حسب النوع؛ و`tags` تستخدم منتقي الـ Tags) |
 
 تفاصيل المنتقي:
 
+- تظهر أيقونة الـ Tag (`icon.svg`) على زر الفتح وعلى شرائح الـ Tags.
 - تُبنى الشجرة عند أول ضغطة فقط، وتُطوى على الاختيار الحالي.
 - البحث يغيّر الظهور فقط دون إعادة بناء الشجرة.
-- اكتب اسمًا في خانة **New tag** أسفل القائمة لتسجيله في Project Settings (يُحفظ فورًا).
+- اكتب اسمًا في خانة **New tag** أسفل القائمة لتسجيله في Project Settings (يُحفظ فورًا). ولتسجيل ابن تحت Tag معيّن، اضغط بالزر الأيمن على الـ Tag واختر **Add**.
+- الزر الأيمن على أي Tag في الشجرة يفتح **Add** و**Rename** و**Delete** و**Find Usages...** (انظر قسم فهرسة الاستخدامات وإعادة التسمية والحذف).
 - الـ Tags غير المسجّلة (أخطاء إملائية أو أسماء قديمة) تظهر باللون **البرتقالي** مع tooltip.
+- سطر الحالة أسفل القائمة يعرض رسائل النجاح وأخطاء التحقق للإضافة وإعادة التسمية والحذف.
+- في وضع الاختيار المتعدد تظهر الـ Tags المختارة كشرائح (pills)، والضغط على الشريحة يزيل ذلك الـ Tag، ويُعاد استخدام أزرار الشرائح بدل إنشائها من جديد.
 - تُفتح القائمة إلى الأعلى إذا لم يوجد مكان أسفل الزر.
 
 المنتقي يدعم خصائص `StringName` و`Array[StringName]` فقط (وليس `String` أو `PackedStringArray`).
+
+## فهرسة الاستخدامات وإعادة التسمية والحذف
+
+الضغط بالزر الأيمن على أي Tag في شجرة المنتقي يفتح قائمة سياق:
+
+| الإجراء | السلوك |
+|---|---|
+| **Add** | يسجّل Tag ابنًا تحت الـ Tag المحدد (أدخل اسم الابن في خانة **New tag**). |
+| **Find Usages...** | يفتح تقريرًا للقراءة فقط بعدد المراجع وكل ملف وملاحظات الفحص. |
+| **Rename** | يعيد تسمية الـ Tag وكل أبنائه المسجّلين. تعرض النافذة الاستخدامات الحالية أولًا. |
+| **Delete** | يحذف الـ Tag وكل أبنائه المسجّلين. تعرض النافذة الاستخدامات الحالية أولًا، ويُعطَّل زر **Delete** ما دام أي مرجع موجودًا. |
+
+تفصح الفهرسة ملفات المشروع `.gd` و`.tscn` و`.tres` عند الطلب وتتعرّف على:
+
+- تعبيرات الثوابت المولَّدة مثل `Tags.State.Debuff.STUNNED` و`Tags.State.Debuff.SELF` أو ثابت namespace مثل `Tags.State`؛
+- نصوص الـ Tags المقتبسة الدقيقة مثل `&"State.Debuff.Stunned"` أو `"State.Dead"`.
+
+وتتجاوز مجلد البلاجين نفسه، والملفات التي تبدأ بالترويسة المولَّدة، والعناصر المخفية، والمجلدات الشائعة للكاش والـ VCS والاعتماديات (`.godot` و`.git` و`.import` و`node_modules`). والملفات الأكبر من 16 ميجابايت أو غير القابلة للقراءة تُتجاوز وتظهر كملاحظات فحص.
+
+تشمل أعداد عائلة الـ Tag الـ Tag نفسه وكل أبنائه المسجّلين، وتنقسم إلى مراجع ثوابت مولَّدة ومراجع Tags مقتبسة.
+
+**Rename** يعيد كتابة المراجع المباشرة للعائلة المُعاد تسميتها في ملفات المشروع:
+
+- تعبير الثابت المولَّد للـ leaf أو الـ namespace المُعاد تسميته (مع تحديث الأبناء و`SELF` أيضًا)، و
+- نصوص الـ Tags المقتبسة الدقيقة لكل Tag مُعاد تسميته ولكل مسار أب داخل العائلة المُعاد تسميتها.
+
+ثم يحدّث `registered_tags`، ويسجّل Redirects من كل Tag قديم إلى اسمه الجديد، ويحفظ Project Settings. وإذا تعذّر حفظ Project Settings تُستعاد الملفات المُعاد كتابتها. وإذا فشلت إعادة الكتابة في منتصف الطريق تُستعاد الملفات التي تغيّرت في ذلك النداء. وترفض إعادة التسمية إنشاء تعارض مع Tag موجود.
+
+**Delete** يحذف عائلة الـ Tag وأي Redirects تشير إليها أو منها، لكن فقط عندما لا يوجد للعائلة أي مرجع مكتشف. وإلا تعرض النافذة ملخص الاستخدامات وتمنع التأكيد.
+
+**الحدود:** المطابقة نحوية (syntactic) وليست فحص أنواع. فالنصوص المبنية ديناميكيًا (`"State." + name`) والـ aliases المحلية (`var state = Tags.State; state.DEAD`) والملفات بامتدادات غير مدعومة والمجلدات المتجاوزة لا تُبلَّغ ولا تُعاد كتابتها. حدّث تلك المراجع يدويًا؛ والـ Redirects تُبقي البيانات المتسلسلة القديمة تعمل عند التحميل.
 
 ## مرجع الـ API
 
@@ -161,31 +203,37 @@ tags.send_event(&"Event.Hit", {"damage": 12})   # لا يُخزَّن داخل �
 | `tags_changed` | تغيّرت مجموعة الـ Tags النشطة |
 | `gameplay_event(event_tag, payload)` | استُدعيت `send_event()` |
 
-ترتيب الإشارات للتغيير الواحد: `tag_added` / `tag_removed` ثم `tag_count_changed` ثم `tags_changed`. تُحدَّث كل الحالة الداخلية **قبل** أول إشارة، فأي دالة مستقبِلة ترى حاوية متسقة. وينطبق هذا على `clear()` و`apply_packed_array()` و`initial_tags` أيضًا.
+ترتيب الإشارات للتغيير الواحد: `tag_added` / `tag_removed` ثم `tag_count_changed` ثم `tags_changed`. تُحدَّث كل الحالة الداخلية **قبل** أول إشارة، فأي دالة مستقبِلة ترى حاوية متسقة. وأثناء تسليم دفعة، تُطابَق (queued) التعديلات التي يجريها المستمعون وتُسلَّم بعد الدفعة الحالية بدل التعمق داخل الدفعة. وينطبق هذا على `clear()` و`apply_packed_array()` و`initial_tags` أيضًا.
 
 **الدوال**
 
 | الدالة | الوصف |
 |---|---|
-| `add_tag(tag, count = 1)` / `add_tags(tags)` | إضافة Stacks |
-| `remove_tag(tag, force_remove_all = false)` / `remove_tags(tags, force_remove_all = false)` | إزالة Stack واحد أو كلها |
+| `static from_tags(tags)` | إنشاء حاوية من قائمة Tags (Stack واحد لكل Tag) |
+| `add_tag(tag, count = 1)` / `add_tags(tags)` | إضافة Stacks؛ `add_tag()` ترجع `true` إذا تغيّرت الحالة |
+| `add_container(other)` | إضافة كل الـ Tags النشطة والـ Stacks من حاوية أخرى |
+| `remove_tag(tag, force_remove_all = false)` / `remove_tags(tags, force_remove_all = false)` | إزالة Stack واحد، أو كل الـ Stacks عند `force_remove_all = true`؛ `remove_tag()` ترجع `true` إذا تغيّرت الحالة |
+| `remove_tag_all(tag)` | إزالة كل الـ Stacks للـ Tag فورًا |
 | `set_tag_count(tag, count)` | ضبط العدّاد بالضبط (القيمة `<= 0` تزيل الـ Tag) |
-| `has_tag(tag)` | O(1)، هرمية |
-| `has_tag_exact(tag)` | O(1)، تامة |
+| `has_tag(tag)` | مطابقة هرمية (الـ Tag أو أي ابن نشط) |
+| `has_tag_exact(tag)` | مطابقة تامة فقط |
 | `has_any(tags)` / `has_all(tags)` | هرمية على قائمة |
 | `has_any_exact(tags)` / `has_all_exact(tags)` | تامة على قائمة |
-| `get_tag_count(tag)` | عدّاد الـ Tag نفسه |
-| `get_hierarchical_tag_count(tag)` | مجموع Stacks الـ Tag وكل أبنائه |
+| `get_tag_count(tag)` | عدّاد الـ Tag الدقيق |
+| `get_hierarchical_tag_count(tag)` | مجموع Stacks الـ Tag وكل أبنائه النشطين |
+| `filter(filter_tags)` / `filter_exact(filter_tags)` | حاوية جديدة بالـ Tags النشطة المطابقة هرميًا / تمامًا مع الحفاظ على الـ Stacks |
 | `matches_query(query)` | تقييم `GameplayTagQuery` (`null` ترجع `true`) |
 | `send_event(tag, payload = null)` | إرسال حدث لحظي |
-| `get_all_tags()` | كل الـ Tags النشطة |
-| `is_empty()` / `clear()` | |
+| `get_all_tags(include_parents = false)` / `get_parent_tags()` | الـ Tags الصريحة النشطة، والـ Tags الأب الضمنية المتتبَّعة |
+| `size()` | عدد الـ Tags الصريحة النشطة |
+| `is_empty()` / `clear()` / `reset()` | `reset()` مرادف لـ `clear()` |
 | `create_runtime_copy()` | نسخة مستقلة (الـ Tags الأولية والـ Stacks الحالية) |
-| `to_packed_array()` / `apply_packed_array(arr)` | تسلسل للشبكة أو الحفظ |
-| `get_debug_string()` | نص لشاشات الـ Debug |
-| `static clear_ancestor_cache()` | تفريغ كاش الأسلاف (نادرًا ما تحتاجه) |
+| `to_packed_array()` / `apply_packed_array(arr)` | تسلسل مدمج ومرتب للشبكة أو الحفظ |
+| `get_debug_string()` / `_to_string()` | نص لشاشات الـ Debug |
+| `static clear_ancestor_cache()` | دالة بلا تأثير باقية للتوافق الخلفي (لا يوجد كاش أسلاف عام) |
+| `MAX_STACK_COUNT` | حد ثابت `1,000,000` Stack لكل Tag |
 
-الحقل `initial_tags` هو القالب الذي يُطبَّق عند التحميل. إسناد مصفوفة جديدة يعيد الحاوية إلى هذا القالب ويطلق إشارات الفروقات، أما الإضافة إلى المصفوفة الحالية في مكانها فلا تحدّث الحالة وقت التشغيل.
+الحقل `initial_tags` هو القالب الذي يُطبَّق عند التحميل. إسناد مصفوفة جديدة يعيد الحاوية إلى هذا القالب ويطلق إشارات الفروقات، والعناصر المكررة تتحول إلى عدّادات Stacks على ذلك الـ Tag. أما الإضافة إلى المصفوفة الحالية في مكانها فلا تحدّث الحالة وقت التشغيل.
 
 ### `GameplayTagQuery`
 
@@ -199,16 +247,16 @@ tags.send_event(&"Event.Hit", {"damage": 12})   # لا يُخزَّن داخل �
 
 ```gdscript
 var can_cast := GameplayTagQuery.all_of([
-	GameplayTagQuery.make_all([Tags.STATE_COMBAT]),
-	GameplayTagQuery.make_any([Tags.ABILITY_MAGIC_FIREBALL, &"Ability.Magic.IceBolt"]),
-	GameplayTagQuery.make_none([Tags.STATE_DEAD, Tags.STATE_DEBUFF]),
+	GameplayTagQuery.make_all([Tags.State.Combat.SELF]),
+	GameplayTagQuery.make_any([Tags.Ability.Magic.FIREBALL, &"Ability.Magic.IceBolt"]),
+	GameplayTagQuery.make_none([Tags.State.DEAD, Tags.State.Debuff.SELF]),
 ])
 
 print(can_cast.describe())
 # (ALL(State.Combat) AND ANY(Ability.Magic.Fireball, Ability.Magic.IceBolt) AND NONE(State.Dead, State.Debuff))
 ```
 
-الدوال المساعدة: `make_all` و`make_any` و`make_none` (مع بارامتر `exact` اختياري) و`all_of` و`any_of` و`none_of` و`describe()`.
+الدوال المساعدة: `make_all` و`make_any` و`make_none` (مع بارامتر `exact` اختياري) و`all_of` و`any_of` و`none_of` و`is_empty()` و`describe()`.
 
 قواعد التقييم:
 
@@ -219,15 +267,27 @@ print(can_cast.describe())
 
 ### الثوابت المولَّدة
 
-```gdscript
-Tags.STATE                    # &"State"           (عند تفعيل ثوابت الأب)
-Tags.STATE_DEBUFF             # &"State.Debuff"
-Tags.STATE_DEBUFF_STUNNED     # &"State.Debuff.Stunned"
+```
+res://addons/gameplay_tags/
+├── tags.gd          # class_name Tags
+└── tags_ns/         # سكربت لكل namespace
+    ├── state.gd
+    ├── state_debuff.gd
+    └── ...
 ```
 
-- لكل ثابت تعليق `##` فيه الاسم الكامل للـ Tag، فيظهر في الـ autocomplete.
-- اسم الثابت هو أحرف وأرقام الـ Tag بحروف كبيرة مفصولة بـ `_`. عند التعارض يُضاف `_2` و`_3` وهكذا.
-- لا يتم فصل CamelCase: `State.FireDamage` تصبح `STATE_FIREDAMAGE`، وذلك لتبقى الأسماء ثابتة بين الإصدارات.
+```gdscript
+Tags.State                    # سكربت namespace محمَّل مسبقًا
+Tags.State.DEAD               # &"State.Dead"
+Tags.State.Debuff.SELF        # &"State.Debuff"
+Tags.State.Debuff.STUNNED     # &"State.Debuff.Stunned"
+```
+
+- السكربت الجذري (`tags.gd`) يعرض ثابتًا لكل namespace في المستوى الأعلى؛ وكل سكربت namespace يعرض الـ namespaces الأبناء كثوابت `preload` والـ Tags الطرفية كثوابت `StringName`. ولأن كل namespace سكربت حقيقي، يحل language server سلاسل مثل `Tags.State.Debuff.` ويقترح `SILENCED` و`STUNNED` و`SELF`.
+- يُولَّد `SELF` في كل سكربت namespace عند تفعيل `generate_parent_constants` (الافتراضي)، فيعمل أي مسار أب كـ Tag حتى لو لم يُسجَّل صراحة. وعند تعطيله يُولَّد `SELF` فقط للـ namespaces التي هي نفسها Tags مسجّلة.
+- لكل ثابت مولَّد تعليق `##` فيه مسار الـ Tag الكامل، فيظهر في الإكمال التلقائي والتوثيق.
+- ثوابت الـ leaf تكتب مقطع الـ Tag بأحرف كبيرة (`Stunned` -> `STUNNED`، `FireDamage` -> `FIREDAMAGE`، `fire_damage` -> `FIRE_DAMAGE`). وأسماء الـ namespace تأخذ شكل PascalCase لكل مقطع (`state_debuff` -> `StateDebuff`). والمُعرّفات التي تتعارض مع class أصلي أو نوع مدمج أو اسم الـ class المولَّد أو `SELF` أو مع بعضها تحصل على لاحقة `_Tag` أو `_2` و`_3` وهكذا. ولا يتم فصل camelCase لتبقى الأسماء ثابتة بين الإصدارات.
+- توضع سكربتات الـ namespace في `<اسم-المخرَج>_ns/` بجوار السكربت الجذري (`tags.gd` -> `tags_ns/`).
 - لإعادة التوليد يدويًا: **Project > Tools > Regenerate Gameplay Tags Script**.
 
 ## الإعدادات
@@ -236,19 +296,35 @@ Tags.STATE_DEBUFF_STUNNED     # &"State.Debuff.Stunned"
 
 | الإعداد | الافتراضي | الوصف |
 |---|---|---|
-| `registered_tags` | قائمة أمثلة | كل الـ Tags المسجّلة (`PackedStringArray`) |
-| `generated_script_path` | `res://addons/gameplay_tags/tags.gd` | مكان كتابة الثوابت. يجب أن يبدأ بـ `res://` وينتهي بـ `.gd` |
-| `generate_parent_constants` | `true` | توليد ثوابت للـ Tags الأب أيضًا |
-| `generated_class_name` | `Tags` | اسم الـ class المولَّد. غيّره إذا كان في مشروعك class بنفس الاسم |
+| `registered_tags` | قائمة أمثلة | كل الـ Tags المسجّلة (`PackedStringArray`). التكرارات والنقاط الشاردة تُنظَّف تلقائيًا |
+| `generated_script_path` | `res://addons/gameplay_tags/tags.gd` | مكان كتابة السكربت الجذري. يجب أن يبدأ بـ `res://` وينتهي بـ `.gd`؛ وتوضع سكربتات الـ namespace في مجلد `<الاسم>_ns/` مجاور |
+| `generate_parent_constants` | `true` | توليد `SELF` للـ namespaces الأب الضمنية أيضًا (الـ namespaces المسجّلة كـ Tags تحصل على `SELF` دائمًا) |
+| `generated_class_name` | `Tags` | اسم الـ class للسكربت الجذري المولَّد. غيّره إذا كان في مشروعك class باسم `Tags` |
 | `redirects` | `{}` | خريطة `"الاسم القديم": "الاسم الجديد"` تُطبَّق عند تحميل البيانات المتسلسلة |
 
-**المولِّد لا يكتب فوق أي ملف لا يبدأ بالسطر `# AUTO-GENERATED FILE - DO NOT EDIT MANUALLY`**، لذا لن يتلف مسار خاطئ أحد سكربتاتك.
+**الأمان والملكية:** المولِّد لا يكتب فوق ولا يحذف أي ملف لا يبدأ بالسطر `# AUTO-GENERATED FILE - DO NOT EDIT MANUALLY`، لذا لن يتلف مسار خاطئ أحد سكربتاتك. وتُستبدل الملفات المولَّدة ذريًا (ملف مؤقت + إعادة تسمية مع نسخة احتياطية تبقى حتى نجاح الاستبدال). وتُحذف سكربتات الـ namespace القديمة في `<الاسم>_ns/` (الملفات التي تحمل الترويسة المولَّدة ولم تعد ضمن شجرة الـ Tags) مع ملفات `.uid` المرافقة لها. أما الملفات بلا الترويسة فتُترك كما هي.
 
 قواعد التسمية: أجزاء مفصولة بنقطة (`Category.Sub.Leaf`) من أحرف ASCII وأرقام وشرطات سفلية. أي شيء آخر يعطي تحذيرًا ويُحذف من اسم الثابت المولَّد. النقاط الزائدة أو المكررة والمسافات الطرفية تُنظَّف تلقائيًا.
 
+## إعادة التوليد وفحص الانحراف في CI
+
+- يفحص البلاجين الملفات المولَّدة عند بدء التشغيل، ويعيد التوليد مؤجلًا عند تغيّر Project Settings، ويعيد الفحص عند تغيّر نظام ملفات المحرر. وإذا حُذف سكربت namespace مولَّد (مثلًا من لوحة FileSystem) أو عُدّل ملف مولَّد أو أصبح قديمًا، يُعاد إنشاؤه أو إصلاحه دون إعادة تشغيل المحرر.
+- تشمل بصمة حالة إعادة التوليد الـ Tags المسجّلة ومسار المخرَج وخيار ثوابت الأب واسم الـ class و`CODEGEN_VERSION` (حاليًا `2`). ولا يتخطى البلاجين إعادة الكتابة إلا إذا تطابقت البصمة وكان كل ملف متوقع مطابقًا للقرص تمامًا مع عدم وجود سكربتات namespace قديمة.
+- استخدم **Project > Tools > Regenerate Gameplay Tags Script** لفرض إعادة الكتابة.
+- للـ CI شغّل:
+  ```bash
+  godot --headless --path . --script res://addons/gameplay_tags/gameplay_tag_codegen_cli.gd -- --check
+  ```
+  يخرج بالرمز `0` عندما تطابق السكربتات الجذرية والـ namespace القرص، وبالرمز `1` عند وجود ملفات ناقصة أو معدَّلة أو قديمة أو إعدادات مشروع غير صالحة (مع طباعة القوائم المتأثرة)، وبالرمز `2` عند غياب `--check`. ولا يكتب أو يحذف أي ملف. احفظ الملفات المولَّدة (`tags.gd` و`tags_ns/`) في المستودع لتتطابق مع الـ CI والنسخ الجديدة.
+
 ## إعادة تسمية الـ Tags بأمان (Redirects)
 
-تغيير اسم Tag في `registered_tags` لا يغيّر المشاهد و`.tres` المحفوظة. أضف redirect ليستمر عمل البيانات القديمة:
+هناك آليتان متكاملتان:
+
+1. **Rename** في المنتقي (انظر قسم فهرسة الاستخدامات وإعادة التسمية والحذف) يعيد كتابة المراجع المباشرة ويحدّث `registered_tags` ويسجّل Redirects.
+2. جدول **Redirects** يُطبَّق وقت التشغيل عند تحميل البيانات المتسلسلة، فتبقى المشاهد والإعدادات المحفوظة والـ payloads الشبكية القديمة محوّلة إلى الأسماء الجديدة.
+
+تغيير اسم Tag في `registered_tags` يدويًا لا يغيّر المشاهد و`.tres` المحفوظة. أضف redirect ليستمر عمل البيانات القديمة:
 
 ```
 redirects = { "State.Stunned": "State.Debuff.Stunned" }
@@ -259,7 +335,7 @@ redirects = { "State.Stunned": "State.Debuff.Stunned" }
 - `initial_tags` عند التحميل أو الإسناد.
 - `apply_packed_array()` (الشبكة والحفظ).
 
-ولا تُطبَّق عمدًا على `has_tag()` و`add_tag()` لأنهما مسار ساخن (hot path). حدّث كودك إلى ثوابت `Tags.*` الجديدة. الـ Tags القديمة في الـ Inspector تظهر باللون البرتقالي حتى تحدّثها. الـ Redirects تحل الأسماء وقت التحميل فقط ولا تعيد كتابة ملفات `.tscn` / `.tres` على القرص.
+ولا تُطبَّق عمدًا على `has_tag()` و`add_tag()` لأنهما مسار ساخن (hot path). حدّث كودك إلى ثوابت `Tags.*` الجديدة. الـ Tags القديمة في الـ Inspector تظهر باللون البرتقالي حتى تحدّثها. الـ Redirects تحل الأسماء وقت التحميل فقط ولا تعيد كتابة ملفات `.tscn` / `.tres` على القرص بنفسها. وتُتبع السلاسل حتى `MAX_REDIRECT_HOPS = 8`؛ وعند تجاوزها أو اكتشاف دورة يُطلق تحذير ويُترك الاسم كما هو.
 
 ## الشبكة والحفظ
 
@@ -271,7 +347,7 @@ var payload: PackedStringArray = tags.to_packed_array()
 tags.apply_packed_array(payload)   # الإشارات تُرسل للفروقات الفعلية فقط
 ```
 
-عنصر واحد لكل Tag مميز، والـ Stacks فوق 1 تُكتب بالشكل `"Tag*N"`:
+عنصر واحد لكل Tag مميز، والـ payload مرتب لاستقرار المزامنة. والـ Stacks فوق 1 تُكتب بالشكل `"Tag*N"`:
 
 ```
 ["State.Debuff.Stunned*3", "State.Dead"]
@@ -283,36 +359,62 @@ tags.apply_packed_array(payload)   # الإشارات تُرسل للفروقا�
 
 ## ملاحظات الأداء
 
-- `has_tag` و`has_tag_exact` ودوال `has_*` كلها O(1) دون إنشاء نصوص.
-- `add_tag` / `remove_tag` تستخدم كاش أسلاف ثابتًا يُحسب مرة واحدة لكل Tag مميز، فلا يوجد عمل على النصوص بعد أول استخدام للـ Tag.
-- تقييم الاستعلامات خطي في حجم شجرة الاستعلام.
-- الذاكرة: كل Tag عميق (`A.B.C.D`) يخزّن عدّادًا لكل أب. هذا ممتاز لعشرات أو مئات الـ Tags للكائن الواحد، لكنه غير مثالي لآلاف الـ Tags العميقة لكل كائن.
-- كاش الأسلاف static ومشترك بين كل الحاويات ويكبر بعدد الـ Tags المميزة. إذا كنت تولّد عددًا ضخمًا من الـ Tags لمرة واحدة أثناء اللعب فاستدعِ `GameplayTagContainer.clear_ancestor_cache()` من وقت لآخر.
+- تخزّن الحاويات الـ Tags الصريحة النشطة فقط (`_tags`) والـ Tags الأب الضمنية منزوعة التكرار (`_parent_tags`). أما عدّادات الـ Stacks الأكبر من 1 فتعيش في قاموس `_counts` متفرّق (sparse)، فلا تكلّف الـ Tags ذات الـ Stack الواحد أي مدخل إضافي.
+- `has_tag` / `has_tag_exact` فحصان على المصفوفات بلا حجز ذاكرة؛ `has_tag` تفحص الـ Tags النشطة والـ Tags الأب الضمنية. مع عشرات أو مئات الـ Tags النشطة في الحاوية عادةً تكون هذه الفحوصات رخيصة جدًا؛ فلا يوجد كاش أسلاف عام ولا قاموس أسلاف لكل حاوية (على غرار `FGameplayTagContainer` في Unreal).
+- `add_tag` / `remove_tag` تضيف أو تحذف الـ Tag المتأثر فقط، وتعيد حساب الأب الضمني عند حذف Tags صريحة.
+- تقييم الاستعلامات بتمريرة واحدة مع short-circuit وخطي في حجم شجرة الاستعلام.
+- الذاكرة: عنصر لكل Tag صريح نشط وآخر لكل أب ضمني مميز، ولا يُضاف مدخل قاموس إضافي إلا عندما يكون للـ Tag أكثر من Stack واحد.
+- تبقى `GameplayTagContainer.clear_ancestor_cache()` دالة بلا تأثير للتوافق الخلفي.
 
 ## حل المشاكل
 
 | المشكلة | السبب والحل |
 |---|---|
-| لا يظهر `Tags` في الـ autocomplete | **Project > Tools > Regenerate Gameplay Tags Script** ثم أعد تحميل المشروع |
-| `Refusing to overwrite ...` | الملف في `generated_script_path` لم يولّده البلاجين. غيّر المسار أو احذف الملف |
+| لا يظهر `Tags` في الـ autocomplete | **Project > Tools > Regenerate Gameplay Tags Script** ثم أعد تحميل المشروع (أو تحقق من **Project Settings > Gameplay Tags**) |
+| `Refusing to overwrite ...` | الملف في `generated_script_path` أو في مجلد الـ namespace لم يولّده البلاجين. غيّر المسار أو احذف الملف |
 | يوجد class باسم `Tags` في مشروعي | غيّر `generated_class_name` |
-| كل الأعداء يتشاركون نفس الـ Tags | الحاويات *Local to Scene* افتراضيًا. للمشاركة المقصودة أنشئ الحاوية في الكود واضبط `resource_local_to_scene = false` |
+| فحص CI `--check` يفشل بملفات ناقصة أو معدَّلة أو قديمة | شغّل البلاجين في المحرر أو **Project > Tools > Regenerate Gameplay Tags Script**، ثم احفظ الملفات المولَّدة `tags.gd` و`tags_ns/` |
+| ملف محذوف من `tags_ns/` يعود للظهور | هذا مقصود: تُعالَج سكربتات الـ namespace المولَّدة تلقائيًا عند تغيّر نظام ملفات المحرر. عدّل الـ Tags من Project Settings بدل تحرير الملفات المولَّدة |
+| كل الأعداء يتشاركون نفس الـ Tags | الحاويات *Local to Scene* افتراضيًا. للمشاركة المقصودة أنشئ الحاوية في الكود واضبط `resource_local_to_scene = false` (إسناد نفس الـ Resource لخاصيتين يشاركه بينهما) |
 | Tag برتقالي في الـ Inspector | غير موجود في `registered_tags`. سجّله من خانة **New tag** أو صحّح الاسم |
+| إعادة التسمية لم تحدّث الكود | تُعاد كتابة الثوابت المولَّدة المباشرة ونصوص الـ Tags المقتبسة الدقيقة فقط. الأسماء المبنية ديناميكيًا والـ aliases المحلية يجب تحديثها يدويًا؛ استخدم **Find Usages...** لرؤية ما تكتشفه الفهرسة |
+| زر Delete معطَّل في النافذة | عائلة الـ Tag ما زالت لها مراجع في ملفات المشروع. أعد تسمية الـ Tag لإعادة كتابة المراجع المباشرة، أو حدّث/احذف المراجع يدويًا أولًا |
 | اختفى `sub_query` | كان سيسبب دورة. راجع رسالة `push_error` |
 | خطأ cyclic reference بين `GameplayTagContainer` و`GameplayTagQuery` | غيّر نوع بارامتر `matches_query` في الحاوية إلى `Resource` واستدعِ `query.call("matches", self)` |
 
 ## قيود معروفة
 
 - Tags فقط. لا توجد في هذا البلاجين Gameplay Effects ولا Cooldowns ولا Attributes.
-- الـ Redirects تحل الأسماء وقت التحميل ولا تعيد كتابة الملفات على القرص.
-- يمكن إضافة Tags من المنتقي، لكن إعادة التسمية أو الحذف من الواجهة غير مدعومة بعد؛ عدّل `registered_tags` مباشرة.
+- الـ Redirects تحل الأسماء وقت التحميل ولا تعيد كتابة ملفات `.tscn` / `.tres` على القرص (استخدم **Rename** في المنتقي لإعادة كتابة المراجع المباشرة في المشروع).
+- فهرسة الاستخدامات نحوية: تُحصي وتعيد كتابة تعبيرات الثوابت المولَّدة المباشرة ونصوص الـ Tags المقتبسة الدقيقة فقط. الأسماء المبنية ديناميكيًا والـ aliases المحلية والملفات بامتدادات غير مدعومة والمجلدات المتجاوزة والملفات الأكبر من 16 ميجابايت غير مشمولة. والفحوصات تُنفَّذ عند الطلب وتقرأ الملفات المطابقة من القرص في كل مرة.
 - الحاويات *Local to Scene* افتراضيًا، والمشاركة المقصودة تحتاج سطر كود (انظر حل المشاكل).
 
 ## المساهمة
 
-الـ Issues والـ Pull Requests مرحّب بها. يرجى إبقاء كل شيء داخل `addons/gameplay_tags/`، وتوثيق الأعضاء العامة بتعليقات `##`، وشرح كيف اختبرت التعديل.
+الـ Issues والـ Pull Requests مرحّب بها. يرجى إبقاء كل شيء داخل `addons/gameplay_tags/`، وتوثيق الأعضاء العامة بتعليقات `##`، وتشغيل أمر `--check` الخاص بالـ CI عند تعديل التوليد، وشرح كيف اختبرت التعديل.
 
 ## سجل التغييرات
+
+### غير مُصدَر (Unreleased)
+
+**فهرسة الاستخدامات وإعادة التسمية/الحذف الآمنان**
+- ملف جديد `gameplay_tag_usage_index.gd` يفحص ملفات `.gd` و`.tscn` و`.tres` بحثًا عن الثوابت المولَّدة ونصوص الـ Tags المقتبسة الدقيقة، ويعرض الأعداد لكل عائلة Tag ولكل ملف.
+- قائمة سياق بالزر الأيمن في المنتقي: **Add** و**Rename** و**Delete** و**Find Usages...**.
+- إعادة التسمية تعيد كتابة تعبيرات الثوابت المولَّدة المباشرة ونصوص الـ Tags المقتبسة الدقيقة ذريًا (مع تراجع عند الفشل) وتسجّل Redirects؛ والحذف ممنوع ما دامت عائلة الـ Tag مُشارًا إليها ويُنظّف Redirects الخاصة بالعائلة المحذوفة.
+- أزرار المنتقي وشرائح الـ Tags تستخدم أيقونة `icon.svg` الخاصة بالبلاجين؛ وتُرجمت التعليقات العربية المتبقية إلى الإنجليزية.
+
+**توليد الأكواد v2 والـ CI**
+- ملف جديد `gameplay_tag_codegen.gd` يولّد السكربت الجذري مع سكربت محمَّل مسبقًا لكل namespace في `tags_ns/`، فيوفّر إكمالًا تلقائيًا في language server على كل مستوى وثوابت `SELF` للـ namespaces الأب/المسجّلة.
+- `CODEGEN_VERSION = 2` جزء من التعليق المولَّد ومن بصمة حالة إعادة التوليد في البلاجين.
+- كتابة ذرية للملفات (`write_text_atomic`)، وفحص الملكية، وتنظيف سكربتات namespace القديمة وملفات `.uid`، والتحقق الكامل من الملفات المتوقعة قبل تخطي إعادة التوليد، ومعالجة سكربتات namespace المحذوفة أثناء الجلسة عند تغيّر نظام ملفات المحرر.
+- ملف جديد `gameplay_tag_codegen_cli.gd` يوفّر وضع `--check` بلا واجهة للـ CI (رمز الخروج `0` عند التطابق، و`1` عند الانحراف أو الإعدادات غير الصالحة، و`2` عند وسائط غير صالحة؛ دون أي كتابة).
+- توثيق `##` إنجليزي لكل سكربتات البلاجين وإعادة توليد `tags.gd` / `tags_ns/`.
+
+**الحاوية والاستعلام والمنتقي**
+- تخزين الحاوية يحتفظ الآن بالـ Tags الصريحة النشطة والـ Tags الأب الضمنية منزوعة التكرار مع عدّادات Stacks متفرّقة، وبلا كاش أسلاف عام؛ وتبقى `clear_ancestor_cache()` بلا تأثير للتوافق.
+- دوال جديدة: `from_tags` و`add_container` و`remove_tag_all` و`filter` و`filter_exact` و`get_parent_tags` و`size` و`reset`؛ و`add_tag`/`remove_tag` تعيدان ما إذا تغيّرت الحالة.
+- تُطابَق الإشارات أثناء التسليم فتنتج التعديلات المتداخلة من المستمعين تدفق أحداث مرتبًا؛ و`to_packed_array()` مرتب لاستقرار المزامنة.
+- `GameplayTagQuery.tags` تستخدم منتقي الـ Tags؛ وأُضيفت `is_empty()`.
 
 ### 1.3.0
 

@@ -15,18 +15,21 @@ Hierarchical **Gameplay Tags** for Godot 4, modeled on the tag system of Unreal 
 | Damage types | `Damage.Element.Fire` |
 | Complex conditions | `AND` / `OR` / `NOT` through `GameplayTagQuery` |
 
-Tags are managed centrally in **Project Settings**, picked from a tree in the **Inspector**, and exposed as auto-generated GDScript constants (`Tags.STATE_DEBUFF_STUNNED`) so typos become compile-time errors instead of silent bugs.
+Tags are managed centrally in **Project Settings**, picked from a tree in the **Inspector**, and exposed as auto-generated scoped GDScript constants (`Tags.State.Debuff.STUNNED`) so typos become compile-time errors instead of silent bugs.
 
 ## Features
 
-- **O(1) hierarchical and exact lookups.** `has_tag(&"State.Debuff")` matches `State.Debuff.Stunned`. An internal ancestor index means no loops and no temporary strings at runtime.
+- **Hierarchical and exact lookups.** `has_tag(&"State.Debuff")` matches `State.Debuff.Stunned`, and `has_tag_exact()` checks only the exact tag. Containers store just the active explicit tags plus deduplicated implicit parents, and lookups allocate nothing.
 - **Stack counting.** If two sources apply `State.Debuff.Stunned` and one ends, the tag stays active until the second one removes it.
 - **Composable queries.** `GameplayTagQuery` supports `ALL` / `ANY` / `NONE` (hierarchical or exact) plus nested `AND` / `OR` / `NOR`, evaluated in a single short-circuiting pass without allocations. Cycles are rejected.
-- **Type-safe constants.** `tags.gd` is generated from Project Settings, including parent tags, and does not need to be an Autoload.
-- **Inspector integration.** A lazy-loaded tree picker for `GameplayTagContainer`, `Array[StringName]`, a single `StringName` and `GameplayTagQuery`, with search, in-place "add new tag", highlighting of unregistered tags, and automatic Undo/Redo.
-- **Reactive signals.** `tag_added`, `tag_removed`, `tag_count_changed`, `tags_changed`, plus `gameplay_event` for transient events that are not stored.
-- **Network and save friendly.** A compact `PackedStringArray` format (`"Tag*N"`), and `apply_packed_array()` only emits signals for real differences.
-- **Safe renaming.** A redirect table maps old tag names to new ones when loading serialized data.
+- **Type-safe, scoped constants.** The generator writes `tags.gd` plus one script per namespace in `tags_ns/`. Each namespace is preloaded as a constant, so the GDScript language server offers completions at every depth (`Tags.State.Debuff.` suggests `SILENCED`, `STUNNED` and `SELF`), and `SELF` gives you the namespace's own parent tag (`Tags.State.Debuff.SELF`). No Autoload is needed.
+- **Project-wide usage indexing.** Right-click any tag in the picker and choose **Find Usages...**. The index scans `.gd`, `.tscn` and `.tres` files for generated constants and quoted raw tag strings, then reports counts per file.
+- **Safe rename and delete.** Renaming a tag family rewrites direct generated constants and exact quoted tag strings, records redirects for old serialized data, and rolls back if saving fails. Deleting a tag family that is still referenced is blocked and shows the usage summary.
+- **Inspector integration.** A lazy-loaded tree picker for `GameplayTagContainer`, `Array[StringName]`, a single `StringName` and `GameplayTagQuery`, with search, a context menu (Add, Rename, Delete, Find Usages...), in-place new tags, highlighting of unregistered tags, the tag icon, and automatic Undo/Redo.
+- **Reactive signals.** `tag_added`, `tag_removed`, `tag_count_changed`, `tags_changed`, plus `gameplay_event` for transient events that are not stored. Signals are queued during delivery, so mutations made by listeners produce an ordered event stream.
+- **Network and save friendly.** A compact, sorted `PackedStringArray` format (`"Tag*N"`); the legacy repeated format is still accepted, and `apply_packed_array()` only emits signals for real differences.
+- **Hardened code generation.** Generated files are written atomically, never overwrite or delete files without the generated header, verify every expected file exists before skipping, heal deleted namespace scripts mid-session, and include the codegen version in the regeneration state. A headless CLI checks for drift in CI.
+- **Safe renaming (redirects).** A redirect table maps old tag names to new ones when loading serialized data.
 - **Documented in the editor.** Every public member has `##` doc comments, visible in the F1 help.
 
 ## Requirements
@@ -43,19 +46,23 @@ Tags are managed centrally in **Project Settings**, picked from a tree in the **
 3. Reload the project (**Project > Reload Current Project**).
 4. Enable **Gameplay Tags Editor** in **Project Settings > Plugins**.
 
-On first activation the plugin generates `res://addons/gameplay_tags/tags.gd` and registers its settings under **Project Settings > Gameplay Tags > Config**.
+On first activation the plugin generates `res://addons/gameplay_tags/tags.gd` and its `res://addons/gameplay_tags/tags_ns/` namespace scripts, and registers its settings under **Project Settings > Gameplay Tags > Config**.
 
 ```
 res://addons/gameplay_tags/
-├── gameplay_tag_container.gd   # runtime state
-├── gameplay_tag_query.gd       # AND / OR / NOT queries
-├── gameplay_tag_settings.gd    # settings paths, normalization, redirects
+├── gameplay_tag_container.gd      # runtime state
+├── gameplay_tag_query.gd          # AND / OR / NOT queries
+├── gameplay_tag_settings.gd       # settings paths, normalization, redirects
+├── gameplay_tag_codegen.gd        # code generator, integrity checks, atomic writes
+├── gameplay_tag_codegen_cli.gd    # headless --check entry point for CI
+├── gameplay_tag_usage_index.gd    # project-wide reference scanner and rewriter
+├── icon.svg                       # tag icon used by the picker
 ├── plugin.cfg
-├── plugin.gd                   # settings + tags.gd generation
-├── tag_inspector_plugin.gd     # hooks the Inspector up to the pickers
-├── tag_editor_property.gd      # the picker UI
-├── LICENSE
-└── tags.gd                     # generated
+├── plugin.gd                      # settings + auto-generation lifecycle
+├── tag_inspector_plugin.gd        # hooks the Inspector up to the pickers
+├── tag_editor_property.gd         # the picker UI
+├── tags.gd                        # generated root script
+└── tags_ns/                       # generated namespace scripts
 ```
 
 ## Quick start
@@ -73,12 +80,12 @@ func _ready() -> void:
 	tags.tag_count_changed.connect(_on_stacks_changed)
 
 func stun(duration: float) -> void:
-	tags.add_tag(Tags.STATE_DEBUFF_STUNNED)
+	tags.add_tag(Tags.State.Debuff.STUNNED)
 	await get_tree().create_timer(duration).timeout
-	tags.remove_tag(Tags.STATE_DEBUFF_STUNNED)
+	tags.remove_tag(Tags.State.Debuff.STUNNED)
 
 func try_cast() -> void:
-	if tags.has_tag(Tags.STATE_DEBUFF):          # any debuff (hierarchical match)
+	if tags.has_tag(Tags.State.Debuff.SELF):     # any debuff (hierarchical match)
 		return
 	if tags.matches_query(can_cast):
 		cast_fireball()
@@ -121,7 +128,7 @@ func can_apply(target_tags: GameplayTagContainer) -> bool:
 ```gdscript
 tags.gameplay_event.connect(func(event_tag: StringName, payload: Variant) -> void:
 	if event_tag == &"Event.Hit":
-		print("Hit for ", payload["damage"]))
+		print("Hit for ", payload["damage"])
 
 tags.send_event(&"Event.Hit", {"damage": 12})   # not stored in the container
 ```
@@ -135,17 +142,52 @@ tags.send_event(&"Event.Hit", {"damage": 12})   # not stored in the container
 | `@export var gameplay_tag: StringName` | Single-tag picker (by name) |
 | `@export_custom(PROPERTY_HINT_NONE, "GameplayTag") var ts: Array[StringName]` | Multi-select picker |
 | `@export var gameplay_tags: Array[StringName]` | Multi-select picker (by name) |
-| `@export var q: GameplayTagQuery` | Query editor (shows `tags` or `sub_queries` depending on the match type) |
+| `@export var q: GameplayTagQuery` | Query editor (shows `tags` or `sub_queries` depending on the match type; `tags` uses the tag picker) |
 
 Picker details:
 
+- The tag icon (`icon.svg`) is shown on the open button and on tag pills.
 - The tree is built on the first click and collapsed to the current selection.
 - Searching only toggles visibility; the tree is not rebuilt.
-- Type a name in **New tag** at the bottom of the popup to register it in Project Settings (saved immediately).
+- Type a name in **New tag** at the bottom of the popup to register it in Project Settings (saved immediately). Right-click a tag and choose **Add** to register a child under that tag.
+- Right-click a tag in the tree for **Add**, **Rename**, **Delete** and **Find Usages...** (see [Usage indexing, renaming and deleting tags](#usage-indexing-renaming-and-deleting-tags)).
 - Tags that are not registered (typos, old names) are shown in **orange** with a tooltip.
+- The status line under the popup reports success and validation errors for add, rename and delete.
+- In multi-select mode, selected tags appear as pills; clicking a pill removes that tag, and pill buttons are pooled and reused.
 - The popup flips upwards when there is no room below the button.
 
 The picker supports `StringName` and `Array[StringName]` properties only (not `String` or `PackedStringArray`).
+
+## Usage indexing, renaming and deleting tags
+
+Right-clicking a tag in the picker's tree opens a context menu:
+
+| Action | Behavior |
+|---|---|
+| **Add** | Registers a child tag under the selected tag (enter a child name in the **New tag** field). |
+| **Find Usages...** | Opens a read-only report with reference counts, every file and scan notes. |
+| **Rename** | Renames the tag and all registered descendants. The dialog shows current usages first. |
+| **Delete** | Deletes the tag and all registered descendants. The dialog shows current usages first, and **Delete** is disabled while any reference exists. |
+
+The usage index scans the project's `.gd`, `.tscn` and `.tres` files on demand and recognizes:
+
+- generated constant expressions such as `Tags.State.Debuff.STUNNED`, `Tags.State.Debuff.SELF` or a namespace constant like `Tags.State`;
+- exact quoted tag strings such as `&"State.Debuff.Stunned"` or `"State.Dead"`.
+
+It skips the addon folder itself, files starting with the generated header, hidden entries, and common cache, VCS and dependency folders (`.godot`, `.git`, `.import`, `node_modules`). Files larger than 16 MiB or unreadable files are skipped and listed as scan notes.
+
+Counts for a tag family include the tag itself and every registered descendant, split into generated-constant references and quoted-tag references.
+
+**Rename** rewrites direct references to the renamed family in project files:
+
+- the generated constant expression for the renamed leaf or namespace (updating descendants and `SELF` too), and
+- exact quoted tag strings for every renamed tag and for parent paths inside the renamed family.
+
+It then updates `registered_tags`, records redirects from every old tag to its new name, and saves Project Settings. If Project Settings cannot be saved, the rewritten files are restored. If the rewrite fails partway, files already changed in that call are restored. Renaming refuses to create a collision with an existing tag.
+
+**Delete** removes the tag family and any redirects pointing to or from it, but only when the family has zero detected references. Otherwise the dialog lists the usage summary and blocks confirmation.
+
+**Limits:** matching is syntactic, not type-checked. Dynamically built strings (`"State." + name`), local aliases (`var state = Tags.State; state.DEAD`), files with unsupported extensions and skipped folders are neither reported nor rewritten. Update those references manually; redirects keep old serialized data working at load time.
 
 ## API reference
 
@@ -161,31 +203,37 @@ The picker supports `StringName` and `Array[StringName]` properties only (not `S
 | `tags_changed` | The set of active tags changes |
 | `gameplay_event(event_tag, payload)` | `send_event()` is called |
 
-For one change the order is `tag_added` / `tag_removed`, then `tag_count_changed`, then `tags_changed`. All internal state is updated **before** the first signal, so handlers always see a consistent container. This also holds for `clear()`, `apply_packed_array()` and `initial_tags`.
+For one change the order is `tag_added` / `tag_removed`, then `tag_count_changed`, then `tags_changed`. All internal state is updated **before** the first signal, so handlers always see a consistent container. While a batch is being delivered, mutations made by listeners are queued and delivered after the current batch instead of recursing mid-batch. This also holds for `clear()`, `apply_packed_array()` and `initial_tags`.
 
 **Methods**
 
 | Method | Description |
 |---|---|
-| `add_tag(tag, count = 1)` / `add_tags(tags)` | Add stacks |
-| `remove_tag(tag, force_remove_all = false)` / `remove_tags(tags, force_remove_all = false)` | Remove one stack, or all of them |
+| `static from_tags(tags)` | Creates a container from a list of tags (one stack each) |
+| `add_tag(tag, count = 1)` / `add_tags(tags)` | Add stacks; `add_tag()` returns `true` if the state changed |
+| `add_container(other)` | Adds all active tags and stacks from another container |
+| `remove_tag(tag, force_remove_all = false)` / `remove_tags(tags, force_remove_all = false)` | Remove one stack, or all stacks when `force_remove_all` is `true`; `remove_tag()` returns `true` if the state changed |
+| `remove_tag_all(tag)` | Removes every stack of `tag` immediately |
 | `set_tag_count(tag, count)` | Set the exact count (`<= 0` removes the tag) |
-| `has_tag(tag)` | O(1), hierarchical |
-| `has_tag_exact(tag)` | O(1), exact |
+| `has_tag(tag)` | Hierarchical match (the tag or any active descendant) |
+| `has_tag_exact(tag)` | Exact match only |
 | `has_any(tags)` / `has_all(tags)` | Hierarchical, over a list |
 | `has_any_exact(tags)` / `has_all_exact(tags)` | Exact, over a list |
-| `get_tag_count(tag)` | Stack count of the tag itself |
-| `get_hierarchical_tag_count(tag)` | Stacks of the tag plus all its descendants |
+| `get_tag_count(tag)` | Stack count of the exact tag |
+| `get_hierarchical_tag_count(tag)` | Stacks of the tag plus all its active descendants |
+| `filter(filter_tags)` / `filter_exact(filter_tags)` | New container with active tags matching hierarchically / exactly; stacks are preserved |
 | `matches_query(query)` | Evaluate a `GameplayTagQuery` (`null` returns `true`) |
 | `send_event(tag, payload = null)` | Fire a transient event |
-| `get_all_tags()` | All active tags |
-| `is_empty()` / `clear()` | |
+| `get_all_tags(include_parents = false)` / `get_parent_tags()` | Active explicit tags, and the tracked implicit parent tags |
+| `size()` | Number of active explicit tags |
+| `is_empty()` / `clear()` / `reset()` | `reset()` is an alias for `clear()` |
 | `create_runtime_copy()` | Independent copy (initial tags and current stacks) |
-| `to_packed_array()` / `apply_packed_array(arr)` | Serialization for network or save games |
-| `get_debug_string()` | Text for debug overlays |
-| `static clear_ancestor_cache()` | Empty the shared ancestor cache (rarely needed) |
+| `to_packed_array()` / `apply_packed_array(arr)` | Sorted compact serialization for network or save games |
+| `get_debug_string()` / `_to_string()` | Text for debug overlays |
+| `static clear_ancestor_cache()` | No-op kept for backward compatibility (there is no global ancestor cache) |
+| `MAX_STACK_COUNT` | Constant cap of `1,000,000` stacks per tag |
 
-`initial_tags` is the template applied on load. Assigning a new array resets the container to that template and emits diff signals. Appending to the existing array in place does **not** update the runtime state.
+`initial_tags` is the template applied on load. Assigning a new array resets the container to that template and emits diff signals; duplicate entries become stack counts on that tag. Appending to the existing array in place does **not** update the runtime state.
 
 ### `GameplayTagQuery`
 
@@ -199,16 +247,16 @@ For one change the order is `tag_added` / `tag_removed`, then `tag_count_changed
 
 ```gdscript
 var can_cast := GameplayTagQuery.all_of([
-	GameplayTagQuery.make_all([Tags.STATE_COMBAT]),
-	GameplayTagQuery.make_any([Tags.ABILITY_MAGIC_FIREBALL, &"Ability.Magic.IceBolt"]),
-	GameplayTagQuery.make_none([Tags.STATE_DEAD, Tags.STATE_DEBUFF]),
+	GameplayTagQuery.make_all([Tags.State.Combat.SELF]),
+	GameplayTagQuery.make_any([Tags.Ability.Magic.FIREBALL, &"Ability.Magic.IceBolt"]),
+	GameplayTagQuery.make_none([Tags.State.DEAD, Tags.State.Debuff.SELF]),
 ])
 
 print(can_cast.describe())
 # (ALL(State.Combat) AND ANY(Ability.Magic.Fireball, Ability.Magic.IceBolt) AND NONE(State.Dead, State.Debuff))
 ```
 
-Helpers: `make_all`, `make_any`, `make_none` (with an optional `exact` flag), `all_of`, `any_of`, `none_of`, and `describe()`.
+Helpers: `make_all`, `make_any`, `make_none` (with an optional `exact` flag), `all_of`, `any_of`, `none_of`, `is_empty()`, and `describe()`.
 
 Evaluation rules:
 
@@ -219,15 +267,27 @@ Evaluation rules:
 
 ### Generated constants
 
-```gdscript
-Tags.STATE                    # &"State"           (when parent constants are enabled)
-Tags.STATE_DEBUFF             # &"State.Debuff"
-Tags.STATE_DEBUFF_STUNNED     # &"State.Debuff.Stunned"
+```
+res://addons/gameplay_tags/
+├── tags.gd          # class_name Tags
+└── tags_ns/         # one script per namespace
+    ├── state.gd
+    ├── state_debuff.gd
+    └── ...
 ```
 
-- Each constant has a `##` comment with the full tag name, so it shows in autocomplete.
-- A constant name is the tag's letters and digits in upper case, separated by `_`. Collisions get a `_2`, `_3`, ... suffix.
-- CamelCase is not split: `State.FireDamage` becomes `STATE_FIREDAMAGE`. This keeps names stable between versions.
+```gdscript
+Tags.State                    # preloaded namespace script
+Tags.State.DEAD               # &"State.Dead"
+Tags.State.Debuff.SELF        # &"State.Debuff"
+Tags.State.Debuff.STUNNED     # &"State.Debuff.Stunned"
+```
+
+- The root script (`tags.gd`) exposes one constant per top-level namespace; each namespace script exposes child namespaces as preloaded constants and leaf tags as `StringName` constants. Because every namespace is a real script, the language server resolves chains like `Tags.State.Debuff.` and suggests `SILENCED`, `STUNNED` and `SELF`.
+- `SELF` is emitted on every namespace script when `generate_parent_constants` is enabled (the default), so any parent path works as a tag even if it was not registered explicitly. When the setting is off, `SELF` is only emitted for namespaces that are themselves registered tags.
+- Every generated constant has a `##` comment with its full tag path, so it shows in autocomplete and documentation.
+- Leaf constants uppercase the tag segment (`Stunned` -> `STUNNED`, `FireDamage` -> `FIREDAMAGE`, `fire_damage` -> `FIRE_DAMAGE`). Namespace aliases are PascalCase per segment (`state_debuff` -> `StateDebuff`). Identifiers that collide with native classes, built-in types, the generated class name, `SELF` or each other get a `_Tag` or `_2`, `_3`, ... suffix. camelCase is not split, so names stay stable between versions.
+- Namespace scripts live in `<output basename>_ns/` next to the root script (`tags.gd` -> `tags_ns/`).
 - To regenerate manually: **Project > Tools > Regenerate Gameplay Tags Script**.
 
 ## Settings
@@ -236,19 +296,35 @@ Found under **Project Settings > Gameplay Tags > Config** (no Advanced Settings 
 
 | Setting | Default | Description |
 |---|---|---|
-| `registered_tags` | Example list | Every registered tag (`PackedStringArray`) |
-| `generated_script_path` | `res://addons/gameplay_tags/tags.gd` | Where constants are written. Must start with `res://` and end with `.gd` |
-| `generate_parent_constants` | `true` | Also generate constants for parent tags |
-| `generated_class_name` | `Tags` | Class name of the generated script. Change it if your project already has a `Tags` class |
+| `registered_tags` | Example list | Every registered tag (`PackedStringArray`). Duplicates and stray dots are normalized away |
+| `generated_script_path` | `res://addons/gameplay_tags/tags.gd` | Where the root constants script is written. Must start with `res://` and end with `.gd`; namespace scripts go in a sibling `<basename>_ns/` folder |
+| `generate_parent_constants` | `true` | Emit `SELF` on implicit parent namespaces too (namespaces that are themselves registered tags always get `SELF`) |
+| `generated_class_name` | `Tags` | Class name of the generated root script. Change it if your project already has a `Tags` class |
 | `redirects` | `{}` | `"old tag": "new tag"` map applied when loading serialized data |
 
-**The generator never overwrites a file that does not start with the line `# AUTO-GENERATED FILE - DO NOT EDIT MANUALLY`**, so a wrong output path cannot destroy one of your scripts.
+**Safety and ownership:** the generator never overwrites or deletes a file that does not start with the line `# AUTO-GENERATED FILE - DO NOT EDIT MANUALLY`, so a wrong output path cannot destroy one of your scripts. Generated files are replaced atomically (temp file + rename, keeping a backup until the replacement succeeds). Stale generated namespace scripts in `<basename>_ns/` (files with the generated header that are no longer in the tag tree) are removed together with their `.uid` companion files. Files without the header are left untouched.
 
-Tag naming: dot-separated segments (`Category.Sub.Leaf`) made of ASCII letters, digits and underscores. Anything else produces a warning and is dropped from the generated constant name. Stray or doubled dots and surrounding spaces are cleaned up automatically.
+Tag naming: dot-separated segments (`Category.Sub.Leaf`) made of ASCII letters, digits and underscores. Anything else produces a warning and is dropped from the generated identifier. Stray or doubled dots and surrounding spaces are cleaned up automatically.
+
+## Regeneration and CI drift checks
+
+- The plugin checks generated files on startup, regenerates deferred whenever Project Settings change, and rechecks whenever the editor filesystem changes. If a generated namespace script is deleted (for example in the FileSystem dock) or a generated file is modified or stale, it is recreated or repaired without restarting the editor.
+- The regeneration state hash covers the registered tags, output path, parent-constant flag, class name and `CODEGEN_VERSION` (currently `2`). The plugin skips rewriting only when the hash matches and every expected file matches disk exactly, with no stale namespace scripts left.
+- Use **Project > Tools > Regenerate Gameplay Tags Script** to force a rewrite.
+- For CI, run:
+  ```bash
+  godot --headless --path . --script res://addons/gameplay_tags/gameplay_tag_codegen_cli.gd -- --check
+  ```
+  It exits with code `0` when the root and namespace scripts match disk, `1` when files are missing, modified, stale or project settings are invalid (printing the affected lists), and `2` when `--check` is missing. It never writes or deletes files. Commit the generated files (`tags.gd` and `tags_ns/`) so CI and fresh clones match.
 
 ## Renaming tags safely (redirects)
 
-Renaming a tag in `registered_tags` does not touch your saved scenes and `.tres` files. Add a redirect so old data keeps working:
+Two mechanisms work together:
+
+1. **Rename** in the picker (see [Usage indexing, renaming and deleting tags](#usage-indexing-renaming-and-deleting-tags)) rewrites direct references, updates `registered_tags`, and records redirects.
+2. The **redirect table** is applied at runtime when loading serialized data, so old saved scenes, configs and network payloads keep mapping to the new tag names.
+
+Changing a tag name in `registered_tags` by hand does not touch your saved scenes and `.tres` files. Add a redirect so old data keeps working:
 
 ```
 redirects = { "State.Stunned": "State.Debuff.Stunned" }
@@ -259,7 +335,7 @@ Redirects apply to **serialized data** only:
 - `initial_tags` on load or assignment.
 - `apply_packed_array()` (network and save games).
 
-They are intentionally **not** applied to `has_tag()` or `add_tag()` since those are hot paths. Update your code to the new `Tags.*` constants. Old tags in the Inspector show in orange until you update them. Redirects resolve names at load time; they do not rewrite `.tscn` / `.tres` files on disk.
+They are intentionally **not** applied to `has_tag()` or `add_tag()` since those are hot paths. Update your code to the new `Tags.*` constants. Old tags in the Inspector show in orange until you update them. Redirects resolve names at load time; they do not rewrite `.tscn` / `.tres` files on disk by themselves. Chains are followed up to `MAX_REDIRECT_HOPS = 8`; longer chains or cycles log a warning and leave the name unchanged.
 
 ## Networking and saving
 
@@ -271,7 +347,7 @@ var payload: PackedStringArray = tags.to_packed_array()
 tags.apply_packed_array(payload)   # signals fire for real differences only
 ```
 
-One entry per distinct tag. Stacks above 1 are written as `"Tag*N"`:
+One entry per distinct tag, sorted for stable replication. Stacks above 1 are written as `"Tag*N"`:
 
 ```
 ["State.Debuff.Stunned*3", "State.Dead"]
@@ -283,36 +359,62 @@ One entry per distinct tag. Stacks above 1 are written as `"Tag*N"`:
 
 ## Performance notes
 
-- `has_tag`, `has_tag_exact` and the `has_*` helpers are O(1) with no string creation.
-- `add_tag` / `remove_tag` use a static ancestor cache that is computed once per distinct tag, so no string work happens after a tag's first use.
-- Query evaluation is linear in the size of the query tree.
-- Memory: every deep tag (`A.B.C.D`) stores a counter for each ancestor. That is a great fit for tens or hundreds of tags per object, but not for thousands of deep tags per object.
-- The ancestor cache is static, shared by all containers, and grows with the number of distinct tags. If you generate a huge number of one-off tags at runtime, call `GameplayTagContainer.clear_ancestor_cache()` now and then.
+- Containers store only active explicit tags (`_tags`) and deduplicated implicit parents (`_parent_tags`). Stack counts above 1 live in a sparse `_counts` dictionary, so single-stack tags cost no extra dictionary entries.
+- `has_tag` / `has_tag_exact` are allocation-free array checks; `has_tag` scans both active tags and implicit parents. With the typical tens or hundreds of active tags per container these scans are very cheap; there is no global ancestor cache and no per-container ancestor dictionary (like Unreal's `FGameplayTagContainer`).
+- `add_tag` / `remove_tag` append or erase only the affected tag and recompute implicit parents when explicit tags are removed.
+- Query evaluation is a single short-circuiting pass, linear in the size of the query tree.
+- Memory: one entry per active explicit tag plus one per distinct implicit parent, and an extra dictionary entry only when a tag has more than one stack.
+- `GameplayTagContainer.clear_ancestor_cache()` remains as a no-op for backward compatibility.
 
 ## Troubleshooting
 
 | Problem | Cause and fix |
 |---|---|
-| `Tags` autocomplete is missing | **Project > Tools > Regenerate Gameplay Tags Script**, then reload the project |
-| `Refusing to overwrite ...` | The file at `generated_script_path` was not generated by the plugin. Change the path or delete the file |
+| `Tags` autocomplete is missing | **Project > Tools > Regenerate Gameplay Tags Script**, then reload the project (or check **Project Settings > Gameplay Tags**) |
+| `Refusing to overwrite ...` | The file at `generated_script_path` or in the namespace folder was not generated by the plugin. Change the path or delete the file |
 | A `Tags` class already exists in my project | Change `generated_class_name` |
-| Every enemy shares the same tags | Containers are *Local to Scene* by default. For intentional sharing, create the container in code and set `resource_local_to_scene = false` |
+| CI `--check` fails with missing, modified or stale files | Run the editor plugin or **Project > Tools > Regenerate Gameplay Tags Script**, then commit the regenerated `tags.gd` and `tags_ns/` files |
+| A deleted file in `tags_ns/` keeps coming back | That is intentional: generated namespace scripts are healed automatically whenever the editor filesystem changes. Change tags in Project Settings instead of editing generated files |
+| Every enemy shares the same tags | Containers are *Local to Scene* by default. For intentional sharing, create the container in code and set `resource_local_to_scene = false` (assigning one resource to two properties shares it) |
 | A tag is orange in the Inspector | It is not in `registered_tags`. Register it with **New tag** or fix the name |
+| Rename did not update my code | Only direct generated constants and exact quoted tag strings are rewritten. Dynamically built names and local aliases must be updated manually; use **Find Usages...** to see what the index detects |
+| Delete is disabled in the dialog | The tag family still has references in project files. Rename the tag to rewrite direct references, or update/remove the references manually first |
 | A `sub_query` disappeared | It would have created a cycle. Check the `push_error` message |
 | Cyclic reference error between `GameplayTagContainer` and `GameplayTagQuery` | Change the `matches_query` parameter type in the container to `Resource` and call `query.call("matches", self)` |
 
 ## Known limitations
 
 - Tags only. There are no gameplay effects, cooldowns or attributes in this plugin.
-- Redirects resolve names at load time and do not rewrite files on disk.
-- Tags can be added from the picker, but renaming or deleting them from the UI is not supported yet; edit `registered_tags` directly.
+- Redirects resolve names at load time and do not rewrite `.tscn` / `.tres` files on disk (use **Rename** in the picker to rewrite direct project references).
+- Usage indexing is syntactic: only direct generated constant expressions and exact quoted tag strings are counted and rewritten. Dynamically constructed tag names, local aliases, files with unsupported extensions, skipped folders and files over 16 MiB are not covered. Usage scans run on demand and read matching files from disk each time.
 - Containers are *Local to Scene* by default; sharing one on purpose needs a line of code (see Troubleshooting).
 
 ## Contributing
 
-Issues and pull requests are welcome. Please keep everything inside `addons/gameplay_tags/`, document public members with `##` comments, and describe how you tested the change.
+Issues and pull requests are welcome. Please keep everything inside `addons/gameplay_tags/`, document public members with `##` comments, run the CI `--check` command when touching generation, and describe how you tested the change.
 
 ## Changelog
+
+### Unreleased
+
+**Usage indexing and safe rename/delete**
+- New `gameplay_tag_usage_index.gd` scans `.gd`, `.tscn` and `.tres` files for generated constants and exact quoted tag strings, reporting counts per tag family and per file.
+- Right-click context menu in the picker: **Add**, **Rename**, **Delete** and **Find Usages...**.
+- Rename rewrites direct generated constant expressions and exact quoted tag strings atomically (with rollback on failure) and records redirects; delete is blocked while a tag family is still referenced and strips redirects for the deleted family.
+- Picker buttons and tag pills use the addon's `icon.svg` tag icon; remaining Arabic comments were translated to English.
+
+**Code generation v2 and CI**
+- New `gameplay_tag_codegen.gd` generates the root script plus one preloaded script per namespace in `tags_ns/`, giving scoped language server completions at every depth and `SELF` constants for parent/registered namespaces.
+- `CODEGEN_VERSION = 2` is part of the generated comment and the plugin's regeneration state hash.
+- Atomic file writes (`write_text_atomic`), ownership checks, stale namespace and `.uid` cleanup, full expected-file verification before skipping regeneration, and mid-session healing of deleted namespace scripts when the editor filesystem changes.
+- New `gameplay_tag_codegen_cli.gd` provides a headless `--check` mode for CI drift detection (exit codes `0` current, `1` drift or invalid settings, `2` bad arguments; no writes).
+- English `##` editor documentation across the addon scripts and regenerated `tags.gd` / `tags_ns/`.
+
+**Container, query and picker**
+- Container storage now keeps active explicit tags and deduplicated implicit parent tags with sparse stack counts, with no global ancestor cache; `clear_ancestor_cache()` stays as a no-op for compatibility.
+- New methods: `from_tags`, `add_container`, `remove_tag_all`, `filter`, `filter_exact`, `get_parent_tags`, `size` and `reset`; `add_tag`/`remove_tag` return whether state changed.
+- Signals are queued during delivery so re-entrant mutations produce an ordered event stream; `to_packed_array()` is sorted for stable replication.
+- `GameplayTagQuery.tags` uses the tag picker; added `is_empty()`.
 
 ### 1.3.0
 
