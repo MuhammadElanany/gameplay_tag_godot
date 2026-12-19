@@ -2,7 +2,7 @@
 
 [![Godot 4.4+](https://img.shields.io/badge/Godot-4.4%2B-478cbf?logo=godotengine&logoColor=white)](https://godotengine.org)
 [![License: MIT](https://img.shields.io/github/license/MohammedElenany/gameplay_tag_godot)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.5.0-blue)](addons/gameplay_tags/plugin.cfg)
+[![Version](https://img.shields.io/badge/version-1.5.1-blue)](addons/gameplay_tags/plugin.cfg)
 
 **English** | [العربية](README.ar.md)
 
