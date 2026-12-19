@@ -1,0 +1,16 @@
+# Godot 4+ editor cache
+.godot/
+
+# Android export scratch folder
+/android/
+
+# Godot .uid companion files.
+# This addon is referenced by res:// preloads and class_name globals, never by
+# uid:// references, so the .uid files are regenerated on demand by the editor
+# and are intentionally not tracked in this repository.
+*.uid
+
+# OS junk
+Thumbs.db
+Desktop.ini
+.DS_Store
