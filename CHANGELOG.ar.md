@@ -2,7 +2,7 @@
 
 جميع التغييرات الملحوظة في هذا البلاجين موثّقة في هذا الملف. الصيغة مبنية على [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) ويتبع المشروع [Semantic Versioning](https://semver.org/spec/v2.0.0.html). النسخة الإنجليزية متاحة في [English](CHANGELOG.md).
 
-## غير مُصدر بعد
+## 1.5.0
 
 ### إضافات
 - **`GameplayTagRegistry`** (global باسم `class_name`): واجهة برمجية للسجل الهرمي وقت اللعب تحاكي `UGameplayTagsManager` في Unreal على المستوى الذي يحتاجه هذا البلاجين.

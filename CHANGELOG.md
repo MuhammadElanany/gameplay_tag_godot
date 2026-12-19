@@ -2,7 +2,7 @@
 
 All notable changes to this addon are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A human-readable translation is available in [العربية](CHANGELOG.ar.md).
 
-## Unreleased
+## 1.5.0
 
 ### Added
 - **`GameplayTagRegistry`** (`class_name` global): runtime registry and hierarchy API mirroring Unreal's `UGameplayTagsManager` at the level this addon needs.
