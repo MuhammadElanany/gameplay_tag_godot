@@ -63,6 +63,7 @@ signal tags_changed
 signal gameplay_event(event_tag: StringName, payload: Variant)
 
 const _Settings := preload("res://addons/gameplay_tags/gameplay_tag_settings.gd")
+const _Registry := preload("res://addons/gameplay_tags/gameplay_tag_registry.gd")
 
 ## Upper bound for a single tag's stack count (protects against corrupt or malicious payloads).
 const MAX_STACK_COUNT: int = 1_000_000
@@ -108,8 +109,14 @@ static func clear_ancestor_cache() -> void:
 	pass
 
 
+## Returns [code]true[/code] if [param tag] is a valid tag (or, in strict validation mode, a
+## registered tag or implicit parent namespace in the [GameplayTagRegistry] tree).
 static func _is_valid_tag(tag: StringName) -> bool:
-	return tag != &"" and _Settings.is_valid_tag(String(tag))
+	if tag == &"" or not _Settings.is_valid_tag(String(tag)):
+		return false
+	if _Settings.get_strict_validation():
+		return _Registry.is_registered(tag, true)
+	return true
 
 
 # Adds every proper ancestor of a valid tag to _parent_tags without duplicating entries.

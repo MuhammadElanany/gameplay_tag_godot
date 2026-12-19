@@ -449,10 +449,16 @@ func _on_tree_gui_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton):
 		return
 	var mouse_event := event as InputEventMouseButton
-	# Open on release so the same right-click's release cannot dismiss the popup as an outside click.
-	if mouse_event.button_index != MOUSE_BUTTON_RIGHT or mouse_event.pressed:
+	if mouse_event.button_index != MOUSE_BUTTON_RIGHT:
+		return
+	if mouse_event.pressed:
+		# Accepting the press stops the Tree from toggling the checkbox when the right-click
+		# lands on the check square (item_edited would otherwise fire). The release event below
+		# still arrives and opens the context menu.
+		_tree.accept_event()
 		return
 
+	# Open on release so the same right-click's release cannot dismiss the popup as an outside click.
 	var item: TreeItem = _tree.get_item_at_position(mouse_event.position)
 	if not item or item == _tree.get_root():
 		return

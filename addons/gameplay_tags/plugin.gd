@@ -84,6 +84,9 @@ func _register_project_settings() -> void:
 	_register_setting(_Settings.SETTING_INCLUDE_PARENTS, true, TYPE_BOOL)
 	_register_setting(_Settings.SETTING_CLASS_NAME, _Settings.DEFAULT_CLASS_NAME, TYPE_STRING)
 	_register_setting(_Settings.SETTING_REDIRECTS, {}, TYPE_DICTIONARY)
+	_register_setting(_Settings.SETTING_TAG_COMMENTS, {}, TYPE_DICTIONARY)
+	_register_setting(_Settings.SETTING_TAG_SOURCES, PackedStringArray(), TYPE_PACKED_STRING_ARRAY)
+	_register_setting(_Settings.SETTING_STRICT_VALIDATION, false, TYPE_BOOL)
 
 
 func _register_setting(path: String, default_value: Variant, type: int, hint: int = PROPERTY_HINT_NONE, hint_string: String = "") -> void:
@@ -126,8 +129,9 @@ func _generate_tags_file(force: bool) -> void:
 		return
 
 	var namespace_dir: String = _Codegen.namespace_dir_for(output_path)
-	var files: Dictionary = _Codegen.generate_files(tags, generated_class, include_parents, output_path)
-	var current_hash: int = hash([tags, output_path, include_parents, generated_class, _Codegen.CODEGEN_VERSION])
+	var comments: Dictionary = _Settings.get_tag_comments()
+	var files: Dictionary = _Codegen.generate_files(tags, generated_class, include_parents, output_path, comments)
+	var current_hash: int = hash([tags, output_path, include_parents, generated_class, comments, _Codegen.CODEGEN_VERSION])
 	if not force and current_hash == _last_state_hash and _Codegen.files_are_current(files, namespace_dir):
 		return
 

@@ -27,7 +27,10 @@ Tags are managed centrally in **Project Settings**, picked from a tree in the **
 - **Safe rename and delete.** Renaming a tag family rewrites direct generated constants and exact quoted tag strings, records redirects for old serialized data, and rolls back if saving fails. Deleting a tag family that is still referenced is blocked and shows the usage summary.
 - **Inspector integration.** A lazy-loaded tree picker for `GameplayTagContainer`, `Array[StringName]`, a single `StringName` and `GameplayTagQuery`, with search, a context menu (Add, Rename, Delete, Find Usages...), in-place new tags, highlighting of unregistered tags, the tag icon, and automatic Undo/Redo.
 - **Reactive signals.** `tag_added`, `tag_removed`, `tag_count_changed`, `tags_changed`, plus `gameplay_event` for transient events that are not stored. Signals are queued during delivery, so mutations made by listeners produce an ordered event stream.
-- **Network and save friendly.** A compact, sorted `PackedStringArray` format (`"Tag*N"`); the legacy repeated format is still accepted, and `apply_packed_array()` only emits signals for real differences.
+- **Network and save friendly.** A compact, sorted `PackedStringArray` format (`"Tag*N"`); the legacy repeated format is still accepted, and `apply_packed_array()` only emits signals for real differences. `GameplayTagRegistry` also exposes a deterministic net-index table and a registry fingerprint for rejecting mismatched tag tables in replicated sessions.
+- **Runtime registry and hierarchy API.** `GameplayTagRegistry` mirrors Unreal's `UGameplayTagsManager` at the level this addon needs: `request_tag()`, `is_registered()`, parent/child/root enumeration, comment and source lookup, and a deterministic net-index table. Optional in-memory `register_tag()` / `unregister_tag()` lets mods and gameplay code add tags at runtime.
+- **Strict validation (optional).** Turn on `strict_validation` and `GameplayTagContainer` rejects tags that are not in the registered tree (implicit parent namespaces still count). Great for catching typos in save data and network payloads.
+- **Tag comments and external sources.** Tags can carry a documentation comment (shown in generated `##` docs and autocomplete), and you can load additional tags from `.json`, `.csv` or `.tres`/`.res` (a `GameplayTagTable` resource) tag sources. Project tags come first and their comments override source comments.
 - **Hardened code generation.** Generated files are written atomically, never overwrite or delete files without the generated header, verify every expected file exists before skipping, heal deleted namespace scripts mid-session, and include the codegen version in the regeneration state. A headless CLI checks for drift in CI.
 - **Safe renaming (redirects).** A redirect table maps old tag names to new ones when loading serialized data.
 - **Documented in the editor.** Every public member has `##` doc comments, visible in the F1 help.
@@ -52,10 +55,12 @@ On first activation the plugin generates `res://addons/gameplay_tags/tags.gd` an
 res://addons/gameplay_tags/
 ├── gameplay_tag_container.gd      # runtime state
 ├── gameplay_tag_query.gd          # AND / OR / NOT queries
+├── gameplay_tag_registry.gd       # runtime registry and hierarchy API
 ├── gameplay_tag_settings.gd       # settings paths, normalization, redirects
 ├── gameplay_tag_codegen.gd        # code generator, integrity checks, atomic writes
 ├── gameplay_tag_codegen_cli.gd    # headless --check entry point for CI
 ├── gameplay_tag_usage_index.gd    # project-wide reference scanner and rewriter
+├── gameplay_tag_table.gd          # reusable tag table resource (external tag sources)
 ├── icon.svg                       # tag icon used by the picker
 ├── plugin.cfg
 ├── plugin.gd                      # settings + auto-generation lifecycle
@@ -301,6 +306,9 @@ Found under **Project Settings > Gameplay Tags > Config** (no Advanced Settings 
 | `generate_parent_constants` | `true` | Emit `SELF` on implicit parent namespaces too (namespaces that are themselves registered tags always get `SELF`) |
 | `generated_class_name` | `Tags` | Class name of the generated root script. Change it if your project already has a `Tags` class |
 | `redirects` | `{}` | `"old tag": "new tag"` map applied when loading serialized data |
+| `tag_comments` | `{}` | `"tag": "comment"` documentation map; comments render into the generated `##` docs and autocomplete |
+| `tag_sources` | `[]` | Paths to external read-only tag sources (`.json`, `.csv`, `.tres`/`.res`). Their tags are appended to the registered tree in source order; project comments override source comments |
+| `strict_validation` | `false` | When enabled, containers reject tags that are not in the registered tree (implicit parents still count) |
 
 **Safety and ownership:** the generator never overwrites or deletes a file that does not start with the line `# AUTO-GENERATED FILE - DO NOT EDIT MANUALLY`, so a wrong output path cannot destroy one of your scripts. Generated files are replaced atomically (temp file + rename, keeping a backup until the replacement succeeds). Stale generated namespace scripts in `<basename>_ns/` (files with the generated header that are no longer in the tag tree) are removed together with their `.uid` companion files. Files without the header are left untouched.
 
@@ -309,7 +317,7 @@ Tag naming: dot-separated segments (`Category.Sub.Leaf`) made of ASCII letters, 
 ## Regeneration and CI drift checks
 
 - The plugin checks generated files on startup, regenerates deferred whenever Project Settings change, and rechecks whenever the editor filesystem changes. If a generated namespace script is deleted (for example in the FileSystem dock) or a generated file is modified or stale, it is recreated or repaired without restarting the editor.
-- The regeneration state hash covers the registered tags, output path, parent-constant flag, class name and `CODEGEN_VERSION` (currently `2`). The plugin skips rewriting only when the hash matches and every expected file matches disk exactly, with no stale namespace scripts left.
+- The regeneration state hash covers the registered tags, output path, parent-constant flag, class name and `CODEGEN_VERSION` (currently `3`). The plugin skips rewriting only when the hash matches and every expected file matches disk exactly, with no stale namespace scripts left.
 - Use **Project > Tools > Regenerate Gameplay Tags Script** to force a rewrite.
 - For CI, run:
   ```bash
@@ -357,6 +365,72 @@ One entry per distinct tag, sorted for stable replication. Stacks above 1 are wr
 - The legacy format (the name repeated once per stack) is still accepted.
 - Stack counts are capped at `MAX_STACK_COUNT = 1,000,000` to protect against corrupt payloads.
 
+## Runtime registry (`GameplayTagRegistry`)
+
+`GameplayTagRegistry` is a static utility (`class_name GameplayTagRegistry`, no autoload needed) that owns the tag tree built from project tags and external tag sources. It mirrors the parts of Unreal's `UGameplayTagsManager` this addon needs:
+
+```gdscript
+var tag := GameplayTagRegistry.request_tag(&"State.Debuff.Stunned")
+if GameplayTagRegistry.is_registered(tag):
+	print(GameplayTagRegistry.get_parent_tags(tag))   # [&"State", &"State.Debuff"]
+	print(GameplayTagRegistry.get_child_tags(&"State.Debuff"))
+	print(GameplayTagRegistry.get_tag_comment(tag))
+```
+
+Key methods:
+
+| Method | Description |
+|---|---|
+| `request_tag(tag, error_if_not_found = false)` | Returns the tag when registered, else `&""` (optionally `push_error`) |
+| `is_registered(tag, include_parents = true)` / `is_explicit_tag(tag)` | Membership checks; implicit parents count when `include_parents` is `true` |
+| `get_parent_tags(tag)` / `get_direct_parent(tag)` | Proper ancestors (root first) / immediate parent |
+| `get_child_tags(tag, recursive = true)` / `get_root_tags()` | Direct children or every descendant / top-level namespaces |
+| `get_tag_comment(tag)` / `get_tag_source(tag)` | Documentation comment / `"project"` or source path |
+| `get_all_tags(include_parents = true)` / `get_explicit_tags()` | Sorted tag lists |
+| `get_net_tags()` / `get_net_index(tag)` / `get_tag_at_net_index(i)` / `get_net_fingerprint()` | Deterministic net-index table and a 32-bit fingerprint for rejecting mismatched tag tables across the network |
+| `register_tag(tag, comment = "")` / `unregister_tag(tag)` / `is_runtime_tag(tag)` | In-memory registration for the current session only (nothing written to ProjectSettings) |
+
+The registry reloads automatically after anything calls `GameplayTagSettings.invalidate_cache()` (the editor plugin does this whenever project settings or tag source files change). In exported builds it reads the project settings saved at build time; include any external tag source files in the export filter.
+
+### Strict validation
+
+When `strict_validation` is enabled, `GameplayTagContainer` rejects tags that are not in the registered tree (implicit parent namespaces still count as registered):
+
+```gdscript
+# strict_validation = true
+tags.add_tag(&"State.Debuff.Stunned")   # true  (registered)
+tags.add_tag(&"Totally.Unregistered")   # false (rejected)
+tags.add_tag(&"State.Debuff")           # true  (implicit parent counts as registered)
+```
+
+This catches typos in save data and network payloads at the source. With the setting off (default), tags only need a valid dotted format.
+
+### Tag comments and external sources
+
+Set `tag_comments` to document tags — including implicit parent namespaces:
+
+```
+gameplay_tags/config/tag_comments = { "State.Debuff.Stunned": "Cannot act for the duration." }
+```
+
+Comments render into the generated `##` docs (codegen v3), so they appear in autocomplete.
+
+To load tags from external files, add their paths to `tag_sources`. Supported formats:
+
+- **`.json`** — an array of `{"tag": "...", "comment": "..."}` objects, or a `{ "tag": "comment" }` map, or a plain string array.
+- **`.csv`** — one tag per row, optional second column as the comment; a `tag` header row is skipped.
+- **`.tres` / `.res`** — a `GameplayTagTable` resource with a `tags: { tag: comment }` dictionary:
+
+```gdscript
+var table := GameplayTagTable.new()
+table.tags = {
+	"State.Debuff.Burning": "Damage over time applied by fire abilities.",
+}
+ResourceSaver.save(table, "res://gameplay_tags/buffs.tres")
+```
+
+Project tags come first; a non-empty project comment overrides the source comment for the same tag. Non-fatal source load errors are available through `GameplayTagSettings.get_source_errors()`.
+
 ## Performance notes
 
 - Containers store only active explicit tags (`_tags`) and deduplicated implicit parents (`_parent_tags`). Stack counts above 1 live in a sparse `_counts` dictionary, so single-stack tags cost no extra dictionary entries.
@@ -395,57 +469,7 @@ Issues and pull requests are welcome. Please keep everything inside `addons/game
 
 ## Changelog
 
-### 1.4.0
-
-**Usage indexing and safe rename/delete**
-- New `gameplay_tag_usage_index.gd` scans `.gd`, `.tscn` and `.tres` files for generated constants and exact quoted tag strings, reporting counts per tag family and per file.
-- Right-click context menu in the picker: **Add**, **Rename**, **Delete** and **Find Usages...**.
-- Rename rewrites direct generated constant expressions and exact quoted tag strings atomically (with rollback on failure) and records redirects; delete is blocked while a tag family is still referenced and strips redirects for the deleted family.
-- Picker buttons and tag pills use the addon's `icon.svg` tag icon; remaining Arabic comments were translated to English.
-
-**Code generation v2 and CI**
-- New `gameplay_tag_codegen.gd` generates the root script plus one preloaded script per namespace in `tags_ns/`, giving scoped language server completions at every depth and `SELF` constants for parent/registered namespaces.
-- `CODEGEN_VERSION = 2` is part of the generated comment and the plugin's regeneration state hash.
-- Atomic file writes (`write_text_atomic`), ownership checks, stale namespace and `.uid` cleanup, full expected-file verification before skipping regeneration, and mid-session healing of deleted namespace scripts when the editor filesystem changes.
-- New `gameplay_tag_codegen_cli.gd` provides a headless `--check` mode for CI drift detection (exit codes `0` current, `1` drift or invalid settings, `2` bad arguments; no writes).
-- English `##` editor documentation across the addon scripts and regenerated `tags.gd` / `tags_ns/`.
-
-**Container, query and picker**
-- Container storage now keeps active explicit tags and deduplicated implicit parent tags with sparse stack counts, with no global ancestor cache; `clear_ancestor_cache()` stays as a no-op for compatibility.
-- New methods: `from_tags`, `add_container`, `remove_tag_all`, `filter`, `filter_exact`, `get_parent_tags`, `size` and `reset`; `add_tag`/`remove_tag` return whether state changed.
-- Signals are queued during delivery so re-entrant mutations produce an ordered event stream; `to_packed_array()` is sorted for stable replication.
-- `GameplayTagQuery.tags` uses the tag picker; added `is_empty()`.
-
-### 1.3.0
-
-**Container**
-- Static ancestor cache: `add_tag` / `remove_tag` allocate nothing after a tag's first use.
-- New `tag_count_changed(tag, old, new)` signal and `set_tag_count()`.
-- Signals are emitted **after** the state is fully updated (`apply_packed_array`, `clear`, `initial_tags`).
-- `initial_tags` emits diff signals instead of silently resetting the state.
-- Compact `"Tag*N"` network format (legacy format still accepted) and a stack-count cap.
-- *Local to Scene* by default.
-- `matches_query` is typed as `GameplayTagQuery`; added `_to_string()`.
-- Redirect support when loading.
-
-**Query**
-- Single-pass evaluation (previously repeated `is_empty()` calls made it quadratic with depth).
-- Cycle protection (rejected on assignment, plus a depth cap).
-- A `null` container behaves as an empty container at every level.
-- `make_*` helpers copy their arrays instead of sharing them.
-- `describe()`, and the Inspector hides `tags` / `sub_queries` depending on the match type.
-
-**Plugin and editor**
-- Shared `gameplay_tag_settings.gd` (no duplicated setting paths).
-- Settings visible without Advanced Settings.
-- The generator never overwrites files it did not create, and validates the output path and class name.
-- New settings: `generated_class_name` and `redirects`.
-- Generated constants have `##` comments; warnings for unsupported characters.
-- Picker: add tags from the popup, collapse to the current selection, orange unregistered tags, flips upwards when needed, pooled pill buttons.
-
-### 1.2.0
-
-- Initial version.
+The full changelog lives in [`CHANGELOG.md`](CHANGELOG.md) (see also [العربية](CHANGELOG.ar.md)).
 
 ## License
 
