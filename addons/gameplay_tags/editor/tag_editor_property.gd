@@ -9,7 +9,9 @@
 ## - New tags can be registered directly from the popup (saved to [ProjectSettings] immediately).[br]
 ## - Rename and delete actions report project usages from [GameplayTagUsageIndex]; renaming
 ##   rewrites direct generated constants and quoted tag strings in [code].gd[/code],
-##   [code].tscn[/code] and [code].tres[/code] files.[br]
+##   [code].tscn[/code] and [code].tres[/code] files. Both only modify project tags stored in
+##   [ProjectSettings]; tags defined in external tag sources are read-only and blocked with a
+##   status message naming the source file.[br]
 ## - A [b]Find Usages...[/b] context action lists every matching file and reference count.[br]
 ## - Tag buttons and pills use the addon's tag icon ([code]res://addons/gameplay_tags/icon.svg[/code]).[br]
 ## - The popup flips upwards when there is no room below the button.[br]
@@ -464,7 +466,9 @@ func _on_tree_gui_input(event: InputEvent) -> void:
 		return
 	_context_tag = StringName(item.get_metadata(0))
 	_tree.set_selected(item, 0)
-	_context_menu.position = DisplayServer.mouse_get_position()
+	# get_screen_position() matches the coordinates popup() expects both for native windows and
+	# for embedded subwindows (Single Window Mode).
+	_context_menu.position = Vector2i(_tree.get_screen_position() + mouse_event.position)
 	_context_menu.reset_size()
 	_tree.accept_event()
 	_context_menu.call_deferred("popup", Rect2i(_context_menu.position, Vector2i.ZERO))
@@ -482,13 +486,17 @@ func _on_context_menu_id_pressed(id: int) -> void:
 			_new_tag_edit.grab_focus.call_deferred()
 		CONTEXT_RENAME:
 			var tag_path: String = String(_context_tag)
+			var source_block: String = _get_source_block_message("rename", tag_path)
+			if not source_block.is_empty():
+				_show_status(source_block, true)
+				return
 			var parts := tag_path.split(".", false)
 			_rename_edit.text = parts[parts.size() - 1]
 			var usage: Dictionary = _scan_usage(tag_path)["usage"]
 			var summary: String = _UsageIndex.format_usage_summary(usage)
 			if int(usage["count"]) > 0:
 				summary += "\nRenaming will rewrite direct generated constants and quoted tag strings in those files. Dynamically built names are not updated."
-			_rename_base_text = "Rename '%s' and its descendants. Enter a single segment name:\n\n%s" % [tag_path, summary]
+			_rename_base_text = "Rename '%s' and its descendants. Enter a single segment name:\n\nSave open scenes and scripts before renaming; matching files are rewritten on disk.\n\n%s" % [tag_path, summary]
 			_pending_rename_tag = _context_tag
 			_rename_dialog.dialog_text = _rename_base_text
 			_rename_dialog.popup_centered()
@@ -496,6 +504,10 @@ func _on_context_menu_id_pressed(id: int) -> void:
 			_rename_edit.select_all()
 		CONTEXT_DELETE:
 			var tag_path: String = String(_context_tag)
+			var source_block: String = _get_source_block_message("delete", tag_path)
+			if not source_block.is_empty():
+				_show_status(source_block, true)
+				return
 			var usage: Dictionary = _scan_usage(tag_path)["usage"]
 			var summary: String = _UsageIndex.format_usage_summary(usage)
 			var ok_button: Button = _delete_dialog.get_ok_button()
@@ -535,13 +547,19 @@ func _on_rename_confirmed() -> void:
 	# Enter in the text field and a dialog confirmation can both arrive; process the rename once.
 	if _pending_rename_tag.is_empty():
 		return
+	var old_path: String = String(_pending_rename_tag)
+	var source_block: String = _get_source_block_message("rename", old_path)
+	if not source_block.is_empty():
+		_pending_rename_tag = &""
+		_rename_dialog.hide()
+		_show_status(source_block, true)
+		return
 	var new_segment: String = _Settings.normalize_tag(_rename_edit.text)
 	if new_segment.is_empty() or new_segment.contains(".") or not _Settings.is_valid_tag(new_segment):
 		var validation_error: String = "Enter a valid single tag name (letters, digits, underscores)."
 		_rename_dialog.dialog_text = _rename_base_text + "\n\nError: " + validation_error
 		_show_status(validation_error, true)
 		return
-	var old_path: String = String(_pending_rename_tag)
 	var last_dot: int = old_path.rfind(".")
 	var parent_path: String = old_path.substr(0, last_dot) if last_dot >= 0 else ""
 	var new_path: String = new_segment if parent_path.is_empty() else "%s.%s" % [parent_path, new_segment]
@@ -602,6 +620,12 @@ func _on_delete_confirmed() -> void:
 	if _pending_delete_tag.is_empty():
 		return
 	var deleted_path: String = String(_pending_delete_tag)
+	var source_block: String = _get_source_block_message("delete", deleted_path)
+	if not source_block.is_empty():
+		_pending_delete_tag = &""
+		_delete_dialog.hide()
+		_show_status(source_block, true)
+		return
 	var usage: Dictionary = _scan_usage(deleted_path)["usage"]
 	if int(usage["count"]) > 0:
 		var summary: String = _UsageIndex.format_usage_summary(usage)
@@ -643,9 +667,11 @@ func _build_rename_replacements(tags: PackedStringArray, old_path: String, new_p
 
 
 func _rename_tag_family(old_path: String, new_path: String, replacements: Dictionary[String, String] = {}) -> bool:
-	var tags: PackedStringArray = _Settings.get_registered_tags()
+	if not _find_source_tag_in_family(old_path).is_empty():
+		return false
+	var tags: PackedStringArray = _Settings.get_local_registered_tags()
 	if replacements.is_empty():
-		replacements = _build_rename_replacements(tags, old_path, new_path)
+		replacements = _build_rename_replacements(_Settings.get_registered_tags(), old_path, new_path)
 	if replacements.is_empty():
 		return false
 	var renamed_tags := PackedStringArray()
@@ -669,7 +695,9 @@ func _rename_tag_family(old_path: String, new_path: String, replacements: Dictio
 
 
 func _delete_tag_family(tag_path: String) -> bool:
-	var tags: PackedStringArray = _Settings.get_registered_tags()
+	if not _find_source_tag_in_family(tag_path).is_empty():
+		return false
+	var tags: PackedStringArray = _Settings.get_local_registered_tags()
 	var remaining := PackedStringArray()
 	var removed: bool = false
 	for tag: String in tags:
@@ -708,6 +736,29 @@ func _strip_redirects_for_family(redirects: Dictionary, tag_path: String) -> Dic
 
 func _is_same_or_descendant(candidate: String, tag_path: String) -> bool:
 	return candidate == tag_path or candidate.begins_with(tag_path + ".")
+
+
+func _find_source_tag_in_family(tag_path: String) -> String:
+	for source_tag: String in _Settings.get_source_defined_tags():
+		if _is_same_or_descendant(source_tag, tag_path):
+			return source_tag
+	return ""
+
+
+func _get_source_block_message(action: String, tag_path: String) -> String:
+	var source_tag: String = _find_source_tag_in_family(tag_path)
+	if source_tag.is_empty():
+		return ""
+	var source_path: String = _Settings.get_external_tag_source(source_tag)
+	var origin: String = ("external tag source '%s'" % source_path) if not source_path.is_empty() else "an external tag source"
+	if source_tag == tag_path:
+		return "Cannot %s '%s': it is defined in %s. Edit the source file instead." % [action, tag_path, origin]
+	return "Cannot %s '%s': '%s' in this tag family is defined in %s. Edit the source file instead." % [
+		action,
+		tag_path,
+		source_tag,
+		origin,
+	]
 
 
 func _refresh_tag_tree() -> void:

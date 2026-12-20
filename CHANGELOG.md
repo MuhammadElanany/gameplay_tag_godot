@@ -2,6 +2,24 @@
 
 All notable changes to this addon are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). A human-readable translation is available in [العربية](CHANGELOG.ar.md).
 
+## 1.5.2
+
+### Added
+- `GameplayTagSettings.get_external_tag_source(tag)` returns the external source path that defines a tag, even when a project tag has the same name.
+
+### Changed
+- **Codegen v4**: generated identifiers also avoid project `class_name` globals from Godot's global class list, in addition to native classes, built-in types, the generated class name, `SELF` and each other. `CODEGEN_VERSION` is now `4`.
+- Usage indexing now recognizes single-segment root tags in quoted strings (for example `&"State"` or `"State"`), so any quoted string equal to a registered tag is treated as a reference. Scans and rename rewrites skip all of `res://addons/` and configured `tag_sources` files.
+- Picker **Rename** and **Delete** only modify tags stored in `registered_tags` (Project Settings). Tag families containing a tag from an external tag source are blocked with a status message naming the source file, and the Rename dialog warns to save open scenes and scripts first.
+- `GameplayTagContainer` validation delegates to `GameplayTagRegistry.is_allowed_in_container()`, which caches the format and strict-membership result per tag until the registry is invalidated or a runtime tag is registered/unregistered.
+- Updated `README.md`, `README.ar.md`, this changelog and the plugin README copy for the new codegen version, source-tag behavior, usage-index rules, net-fingerprint responsibility and project-CI drift checks.
+- `plugin.cfg` author set to `Muhammad Elanany`.
+
+### Fixed
+- The picker context menu now opens at the mouse pointer inside the tag tree in both native windows and embedded subwindows (Single Window Mode); it previously used the global mouse position.
+- Shipped `generated/` scripts now match the plugin's default 10 registered tags: the `Damage` namespace was added and stale `Attribute` and `Modifier` namespace scripts were removed.
+- External tag source tags can no longer be renamed or deleted from the picker, so source files stay the single source of truth.
+
 ## 1.5.1
 
 ### Changed

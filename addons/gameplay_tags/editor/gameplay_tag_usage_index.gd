@@ -5,13 +5,14 @@
 ## for two kinds of references:
 ## - [b]Generated constants[/b]: expressions such as [code]Tags.State.Debuff.STUNNED[/code],
 ##   [code]Tags.State.Debuff.SELF[/code] or a namespace constant like [code]Tags.State[/code].
-## - [b]Quoted tags[/b]: string or [StringName] literals such as [code]&"State.Debuff.Stunned"[/code]
-##   or [code]"State.Dead"[/code].
+## - [b]Quoted tags[/b]: string or [StringName] literals such as [code]&"State.Debuff.Stunned"[/code],
+##   [code]"State.Dead"[/code] or single-segment root tags like [code]&"State"[/code].
 ##
 ## The Inspector tag picker uses this index to report usages before renaming or deleting a tag and
-## to rewrite direct references when a tag family is renamed. The addon's own source folder is
-## skipped, and every file starting with the auto-generated header is ignored, so generated
-## scripts and documentation examples are never counted or rewritten.[br][br]
+## to rewrite direct references when a tag family is renamed. The [code]res://addons/[/code] folder
+## and the files listed in [constant GameplayTagSettings.SETTING_TAG_SOURCES] are skipped, and every
+## file starting with the auto-generated header is ignored, so generated scripts, external tag
+## tables and documentation examples are never counted or rewritten.[br][br]
 ## [b]Limits:[/b] references are matched syntactically, not type-checked. Local aliases such as
 ## [code]var t = Tags.State[/code] followed by [code]t.Dead[/code], dynamically built strings, and
 ## references in files with unsupported extensions are not detected. The index is generated on
@@ -25,12 +26,13 @@ const _Codegen := preload("res://addons/gameplay_tags/codegen/gameplay_tag_codeg
 const SCAN_EXTENSIONS: Array[String] = ["gd", "tscn", "tres"]
 ## Folder names skipped while scanning the project tree.
 const SKIP_DIRECTORIES: Array[String] = [".godot", ".git", ".import", "node_modules"]
-## Addon folder excluded from the index so the implementation and generated scripts are not counted.
-const ADDON_DIRECTORY := "res://addons/gameplay_tags"
+## Folder excluded from the index so addon/plugin code is not counted or rewritten.
+const ADDONS_DIRECTORY := "res://addons"
 ## Files larger than this are skipped instead of being loaded as one string.
 const MAX_FILE_BYTES: int = 16 * 1024 * 1024
-## Matches an optional [code]&[/code] prefix and a quoted dotted tag name. Group 2 is the tag.
-const RAW_TAG_PATTERN := "&?([\"'])([A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+)\\1"
+## Matches an optional [code]&[/code] prefix and a quoted dotted or single-segment tag name.
+## Group 2 is the tag.
+const RAW_TAG_PATTERN := "&?([\"'])([A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)*)\\1"
 
 
 ## Scans the project and returns a usage index.
@@ -70,6 +72,7 @@ static func scan_project(
 		"raw_regex": RegEx.create_from_string(RAW_TAG_PATTERN),
 		"expressions": expression_map["expressions"],
 		"lookup": _build_lookup(tags),
+		"source_files": _build_source_file_set(),
 	}
 	_scan_directory("res://", context)
 	var errors: Array = index["errors"]
@@ -244,6 +247,7 @@ static func rename_references(
 		"tag_map": tag_map,
 		"expression_map": expression_map,
 		"result": result,
+		"source_files": _build_source_file_set(),
 	}
 	_rewrite_directory("res://", context)
 	changed.sort()
@@ -277,6 +281,22 @@ static func _build_lookup(tags: PackedStringArray) -> Dictionary:
 	return lookup
 
 
+static func _build_source_file_set() -> Dictionary:
+	var source_files: Dictionary = {}
+	for path: String in _Settings.get_tag_sources():
+		var stripped: String = path.strip_edges()
+		if stripped.is_empty():
+			continue
+		source_files[stripped] = true
+		source_files[stripped.simplify_path()] = true
+	return source_files
+
+
+static func _is_source_file(path: String, context: Dictionary) -> bool:
+	var source_files: Dictionary = context.get("source_files", {})
+	return source_files.has(path) or source_files.has(path.simplify_path())
+
+
 static func _scan_directory(path: String, context: Dictionary) -> void:
 	if _should_skip_directory(path):
 		return
@@ -297,6 +317,8 @@ static func _scan_directory(path: String, context: Dictionary) -> void:
 
 
 static func _scan_file(path: String, context: Dictionary) -> void:
+	if _is_source_file(path, context):
+		return
 	var index: Dictionary = context["index"]
 	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
 	if file == null:
@@ -419,6 +441,8 @@ static func _rewrite_directory(path: String, context: Dictionary) -> void:
 
 
 static func _rewrite_file(path: String, context: Dictionary) -> void:
+	if _is_source_file(path, context):
+		return
 	var result: Dictionary = context["result"]
 	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
 	if file == null:
@@ -503,7 +527,7 @@ static func _escape_regex(text: String) -> String:
 
 static func _should_skip_directory(path: String) -> bool:
 	var normalized: String = path.trim_suffix("/")
-	if normalized == ADDON_DIRECTORY or normalized.begins_with(ADDON_DIRECTORY + "/"):
+	if normalized == ADDONS_DIRECTORY or normalized.begins_with(ADDONS_DIRECTORY + "/"):
 		return true
 	var folder_name: String = normalized.get_file()
 	return SKIP_DIRECTORIES.has(folder_name)

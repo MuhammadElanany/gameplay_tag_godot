@@ -242,6 +242,13 @@ static func is_source_tag(tag: String) -> bool:
 	return _source_lookup.has(normalize_tag(tag))
 
 
+## Returns the external source path that defines [param tag], even when a project tag with the
+## same name exists, or an empty string when no external source defines it.
+static func get_external_tag_source(tag: String) -> String:
+	_ensure_sources_loaded()
+	return String(_source_lookup.get(normalize_tag(tag), ""))
+
+
 ## Returns the strict validation flag ([constant SETTING_STRICT_VALIDATION]).
 static func get_strict_validation() -> bool:
 	return bool(ProjectSettings.get_setting(SETTING_STRICT_VALIDATION, false))

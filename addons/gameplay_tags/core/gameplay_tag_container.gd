@@ -109,16 +109,6 @@ static func clear_ancestor_cache() -> void:
 	pass
 
 
-## Returns [code]true[/code] if [param tag] is a valid tag (or, in strict validation mode, a
-## registered tag or implicit parent namespace in the [GameplayTagRegistry] tree).
-static func _is_valid_tag(tag: StringName) -> bool:
-	if tag == &"" or not _Settings.is_valid_tag(String(tag)):
-		return false
-	if _Settings.get_strict_validation():
-		return _Registry.is_registered(tag, true)
-	return true
-
-
 # Adds every proper ancestor of a valid tag to _parent_tags without duplicating entries.
 func _append_parents_for(tag: StringName) -> void:
 	var tag_str: String = String(tag)
@@ -225,7 +215,7 @@ func _rebuild_from_initial() -> void:
 	var target: Dictionary = {}
 	for raw_tag: StringName in initial_tags:
 		var resolved: StringName = _Settings.resolve_redirect(raw_tag)
-		if not _is_valid_tag(resolved):
+		if not _Registry.is_allowed_in_container(resolved):
 			continue
 		target[resolved] = mini(int(target.get(resolved, 0)) + 1, MAX_STACK_COUNT)
 	_apply_counts(target)
@@ -244,7 +234,7 @@ static func from_tags(tags: Array[StringName]) -> GameplayTagContainer:
 ## Emits [signal tag_added] and [signal tags_changed] only if [param tag] was not already active.
 ## [signal tag_count_changed] is emitted on every change.
 func add_tag(tag: StringName, count: int = 1) -> bool:
-	if count <= 0 or not _is_valid_tag(tag):
+	if count <= 0 or not _Registry.is_allowed_in_container(tag):
 		return false
 
 	var idx: int = _tags.find(tag)
@@ -332,7 +322,7 @@ func remove_tags(tags: Array[StringName], force_remove_all: bool = false) -> voi
 ## Sets the stack count of [param tag] to exactly [param count] (values [code]<= 0[/code] remove the
 ## tag). Returns [code]true[/code] if the state changed.
 func set_tag_count(tag: StringName, count: int) -> bool:
-	if not _is_valid_tag(tag):
+	if not _Registry.is_allowed_in_container(tag):
 		return false
 
 	var idx: int = _tags.find(tag)
@@ -563,7 +553,7 @@ func apply_packed_array(incoming: PackedStringArray) -> void:
 		if not _Settings.is_valid_tag(tag_name):
 			continue
 		var resolved: StringName = _Settings.resolve_redirect(StringName(tag_name))
-		if not _is_valid_tag(resolved):
+		if not _Registry.is_allowed_in_container(resolved):
 			continue
 		target[resolved] = mini(int(target.get(resolved, 0)) + count, MAX_STACK_COUNT)
 

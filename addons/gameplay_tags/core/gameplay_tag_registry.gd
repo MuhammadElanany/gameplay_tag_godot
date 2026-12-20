@@ -38,16 +38,26 @@ static var _net_tags: Array[StringName] = []
 static var _net_index: Dictionary = {} # StringName tag -> int
 static var _net_fingerprint: int = 0
 static var _runtime_tags: Dictionary = {} # String tag -> {"comment": String}
+static var _allowed_cache: Dictionary = {} # StringName tag -> bool
+static var _allowed_cache_generation: int = -1
 
 
 ## Compares [param tag] (format only) and, when strict validation is enabled, membership in the
-## registered tag tree. Implicit parent namespaces count as registered.
+## registered tag tree. Implicit parent namespaces count as registered. Results are cached per tag
+## until [method invalidate] / [method register_tag] / [method unregister_tag] changes the registry.
 static func is_allowed_in_container(tag: StringName) -> bool:
-	if tag == &"" or not _Settings.is_valid_tag(String(tag)):
+	if tag == &"":
 		return false
-	if _Settings.get_strict_validation():
-		return is_registered(tag, true)
-	return true
+	if _allowed_cache_generation != _Settings.cache_generation:
+		_allowed_cache.clear()
+		_allowed_cache_generation = _Settings.cache_generation
+	if _allowed_cache.has(tag):
+		return bool(_allowed_cache[tag])
+	var allowed: bool = _Settings.is_valid_tag(String(tag))
+	if allowed and _Settings.get_strict_validation():
+		allowed = is_registered(tag, true)
+	_allowed_cache[tag] = allowed
+	return allowed
 
 
 ## Returns the strict validation flag from project settings.
@@ -258,8 +268,9 @@ static func get_tag_at_net_index(index: int) -> StringName:
 	return _net_tags[index]
 
 
-## Returns a 32-bit fingerprint of the sorted net tag table. Network payloads use it to reject
-## mismatched registries instead of decoding indices to the wrong tags.
+## Returns a 32-bit fingerprint of the sorted net tag table. Compare it in your own network code to
+## reject mismatched registries before decoding net indices, since [method apply_packed_array]
+## carries tag names rather than indices.
 static func get_net_fingerprint() -> int:
 	_ensure_loaded()
 	return _net_fingerprint
@@ -270,6 +281,7 @@ static func get_net_fingerprint() -> int:
 static func invalidate() -> void:
 	_Settings.invalidate_cache()
 	_loaded_generation = -1
+	_allowed_cache.clear()
 
 
 static func _ensure_loaded() -> void:
@@ -280,6 +292,8 @@ static func _ensure_loaded() -> void:
 
 
 static func _rebuild() -> void:
+	_allowed_cache.clear()
+	_allowed_cache_generation = _Settings.cache_generation
 	_explicit_definitions.clear()
 	_tag_paths.clear()
 	_comments.clear()
