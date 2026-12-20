@@ -1,7 +1,7 @@
 # Gameplay Tags لمحرك Godot
 
 [![Godot 4.4+](https://img.shields.io/badge/Godot-4.4%2B-478cbf?logo=godotengine&logoColor=white)](https://godotengine.org)
-[![License: MIT](https://img.shields.io/github/license/MohammedElenany/gameplay_tag_godot)](LICENSE)
+[![License: MIT](https://img.shields.io/github/license/MuhammadElanany/gameplay_tag_godot)](LICENSE)
 [![Version](https://img.shields.io/badge/version-1.5.1-blue)](addons/gameplay_tags/plugin.cfg)
 
 [English](README.md) | **العربية**
@@ -43,7 +43,7 @@
 
 1. حمّل المستودع (**Code > Download ZIP**) أو استنسخه:
    ```bash
-   git clone https://github.com/MohammedElenany/gameplay_tag_godot.git
+   git clone https://github.com/MuhammadElanany/gameplay_tag_godot.git
    ```
 2. انسخ المجلد `addons/gameplay_tags` إلى مجلد `addons` في مشروعك. يجب أن يبقى المسار `res://addons/gameplay_tags/` لأن الملفات تستدعي بعضها بـ `preload` عبر هذا المسار.
 3. أعد تحميل المشروع (**Project > Reload Current Project**).

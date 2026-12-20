@@ -1,7 +1,7 @@
 # Gameplay Tags for Godot
 
 [![Godot 4.4+](https://img.shields.io/badge/Godot-4.4%2B-478cbf?logo=godotengine&logoColor=white)](https://godotengine.org)
-[![License: MIT](https://img.shields.io/github/license/MohammedElenany/gameplay_tag_godot)](LICENSE)
+[![License: MIT](https://img.shields.io/github/license/MuhammadElanany/gameplay_tag_godot)](LICENSE)
 [![Version](https://img.shields.io/badge/version-1.5.1-blue)](addons/gameplay_tags/plugin.cfg)
 
 **English** | [العربية](README.ar.md)
@@ -43,7 +43,7 @@ Tags are managed centrally in **Project Settings**, picked from a tree in the **
 
 1. Download this repository (**Code > Download ZIP**) or clone it:
    ```bash
-   git clone https://github.com/MohammedElenany/gameplay_tag_godot.git
+   git clone https://github.com/MuhammadElanany/gameplay_tag_godot.git
    ```
 2. Copy the `addons/gameplay_tags` folder into your project's `addons` folder. The path must stay `res://addons/gameplay_tags/` because the scripts `preload` each other by that path.
 3. Reload the project (**Project > Reload Current Project**).
