@@ -3,7 +3,8 @@
 ##
 ## Replaces the default editor for:[br]
 ## - [member GameplayTagContainer.initial_tags] (multi-select).[br]
-## - Any [StringName] property named [code]gameplay_tag[/code] or hinted with [code]"GameplayTag"[/code] (single select).[br]
+## - Any [StringName] property named [code]gameplay_tag[/code] or hinted with
+##   [code]"GameplayTag"[/code] (single select).[br]
 ## - Any [code]Array[StringName][/code] property named [code]gameplay_tags[/code] or hinted with
 ## [code]"GameplayTag"[/code], including [member GameplayTagQuery.tags] (multi-select).[br][br]
 ## Hint with [code]@export_custom(PROPERTY_HINT_NONE, "GameplayTag")[/code].
@@ -23,10 +24,10 @@ func _parse_property(
 		object: Object,
 		type: Variant.Type,
 		name: String,
-		hint_type: PropertyHint,
+		_hint_type: PropertyHint,
 		hint_string: String,
-		usage_flags: int,
-		wide: bool
+		_usage_flags: int,
+		_wide: bool
 ) -> bool:
 	if object is GameplayTagContainer and name == "initial_tags":
 		add_property_editor(name, TagEditorProperty.new(false))

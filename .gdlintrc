@@ -1,0 +1,6 @@
+# gdtoolkit lint configuration.
+# The core API classes intentionally expose a broad public surface, and query/IO helpers use
+# early returns for dispatch and error handling.
+max-line-length: 100
+max-public-methods: 35
+max-returns: 15

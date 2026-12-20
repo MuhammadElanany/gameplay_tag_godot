@@ -5,7 +5,8 @@
 ## for two kinds of references:
 ## - [b]Generated constants[/b]: expressions such as [code]Tags.State.Debuff.STUNNED[/code],
 ##   [code]Tags.State.Debuff.SELF[/code] or a namespace constant like [code]Tags.State[/code].
-## - [b]Quoted tags[/b]: string or [StringName] literals such as [code]&"State.Debuff.Stunned"[/code],
+## - [b]Quoted tags[/b]: string or [StringName] literals such as
+##   [code]&"State.Debuff.Stunned"[/code],
 ##   [code]"State.Dead"[/code] or single-segment root tags like [code]&"State"[/code].
 ##
 ## The Inspector tag picker uses this index to report usages before renaming or deleting a tag and
@@ -19,8 +20,8 @@
 ## demand and is never cached.
 extends RefCounted
 
-const _Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")
-const _Codegen := preload("res://addons/gameplay_tags/codegen/gameplay_tag_codegen.gd")
+const Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")
+const Codegen := preload("res://addons/gameplay_tags/codegen/gameplay_tag_codegen.gd")
 
 ## File extensions scanned for tag references: GDScript and text scenes/resources.
 const SCAN_EXTENSIONS: Array[String] = ["gd", "tscn", "tres"]
@@ -53,19 +54,26 @@ static func scan_project(
 		include_parents: bool = true
 ) -> Dictionary:
 	if tags.is_empty():
-		tags = _Settings.get_registered_tags()
-		include_parents = bool(ProjectSettings.get_setting(_Settings.SETTING_INCLUDE_PARENTS, true))
+		tags = Settings.get_registered_tags()
+		include_parents = bool(ProjectSettings.get_setting(Settings.SETTING_INCLUDE_PARENTS, true))
 	if generated_class.is_empty():
-		generated_class = String(ProjectSettings.get_setting(_Settings.SETTING_CLASS_NAME, _Settings.DEFAULT_CLASS_NAME))
+		generated_class = String(ProjectSettings.get_setting(
+			Settings.SETTING_CLASS_NAME, Settings.DEFAULT_CLASS_NAME
+		))
 
-	var expression_map: Dictionary = _Codegen.build_expression_map(tags, generated_class, include_parents)
+	var expression_map: Dictionary = Codegen.build_expression_map(
+		tags, generated_class, include_parents
+	)
 	var index: Dictionary = {
 		"tags": {},
 		"files": {},
 		"errors": [],
 		"generated_class": generated_class,
 	}
-	var constant_pattern: String = "(?<![A-Za-z0-9_])%s(?:\\.[A-Za-z_][A-Za-z0-9_]*)+" % _escape_regex(generated_class)
+	var constant_pattern: String = (
+		"(?<![A-Za-z0-9_])%s(?:\\.[A-Za-z_][A-Za-z0-9_]*)+"
+		% _escape_regex(generated_class)
+	)
 	var context: Dictionary = {
 		"index": index,
 		"constant_regex": RegEx.create_from_string(constant_pattern),
@@ -187,10 +195,12 @@ static func rename_references(
 		return result
 
 	if tags.is_empty():
-		tags = _Settings.get_registered_tags()
-		include_parents = bool(ProjectSettings.get_setting(_Settings.SETTING_INCLUDE_PARENTS, true))
+		tags = Settings.get_registered_tags()
+		include_parents = bool(ProjectSettings.get_setting(Settings.SETTING_INCLUDE_PARENTS, true))
 	if generated_class.is_empty():
-		generated_class = String(ProjectSettings.get_setting(_Settings.SETTING_CLASS_NAME, _Settings.DEFAULT_CLASS_NAME))
+		generated_class = String(ProjectSettings.get_setting(
+			Settings.SETTING_CLASS_NAME, Settings.DEFAULT_CLASS_NAME
+		))
 
 	var new_tags := PackedStringArray()
 	var tag_map: Dictionary = {}
@@ -220,13 +230,20 @@ static func rename_references(
 			tag_map[prefix] = new_path + prefix.substr(old_path.length())
 	tag_map[old_path] = new_path
 
-	var old_expressions: Dictionary = _Codegen.build_expression_map(tags, generated_class, include_parents)
-	var new_expressions: Dictionary = _Codegen.build_expression_map(new_tags, generated_class, include_parents)
+	var old_expressions: Dictionary = Codegen.build_expression_map(
+		tags, generated_class, include_parents
+	)
+	var new_expressions: Dictionary = Codegen.build_expression_map(
+		new_tags, generated_class, include_parents
+	)
 	var expression_map: Dictionary = {}
 	if old_expressions["namespaces"].has(old_path):
 		var old_expression: String = String(old_expressions["namespaces"][old_path])
 		if not new_expressions["namespaces"].has(new_path):
-			result["error"] = "GameplayTags: Could not resolve the new namespace expression for '%s'." % new_path
+			result["error"] = (
+				"GameplayTags: Could not resolve the new namespace expression for '%s'."
+				% new_path
+			)
 			return result
 		var new_expression: String = String(new_expressions["namespaces"][new_path])
 		if old_expression != new_expression:
@@ -234,7 +251,10 @@ static func rename_references(
 	elif old_expressions["leaves"].has(old_path):
 		var old_expression: String = String(old_expressions["leaves"][old_path])
 		if not new_expressions["leaves"].has(new_path):
-			result["error"] = "GameplayTags: Could not resolve the new constant expression for '%s'." % new_path
+			result["error"] = (
+				"GameplayTags: Could not resolve the new constant expression for '%s'."
+				% new_path
+			)
 			return result
 		var new_expression: String = String(new_expressions["leaves"][new_path])
 		if old_expression != new_expression:
@@ -262,7 +282,7 @@ static func restore_files(originals: Dictionary) -> Dictionary:
 	var errors: Array[String] = []
 	for path_variant: Variant in originals:
 		var path: String = String(path_variant)
-		var write_error: Error = _Codegen.write_text_atomic(path, String(originals[path_variant]))
+		var write_error: Error = Codegen.write_text_atomic(path, String(originals[path_variant]))
 		if write_error != OK:
 			errors.append("Could not restore '%s' (Error: %d)." % [path, write_error])
 	return {
@@ -283,7 +303,7 @@ static func _build_lookup(tags: PackedStringArray) -> Dictionary:
 
 static func _build_source_file_set() -> Dictionary:
 	var source_files: Dictionary = {}
-	for path: String in _Settings.get_tag_sources():
+	for path: String in Settings.get_tag_sources():
 		var stripped: String = path.strip_edges()
 		if stripped.is_empty():
 			continue
@@ -332,7 +352,7 @@ static func _scan_file(path: String, context: Dictionary) -> void:
 		return
 	var content: String = file.get_as_text()
 	file.close()
-	if content.is_empty() or content.begins_with(_Settings.GENERATED_HEADER):
+	if content.is_empty() or content.begins_with(Settings.GENERATED_HEADER):
 		return
 	_scan_constants(content, path, context)
 	_scan_raw_tags(content, path, context)
@@ -456,7 +476,7 @@ static func _rewrite_file(path: String, context: Dictionary) -> void:
 		return
 	var original: String = file.get_as_text()
 	file.close()
-	if original.is_empty() or original.begins_with(_Settings.GENERATED_HEADER):
+	if original.is_empty() or original.begins_with(Settings.GENERATED_HEADER):
 		return
 
 	var updated: String = original
@@ -473,9 +493,11 @@ static func _rewrite_file(path: String, context: Dictionary) -> void:
 		return
 
 	var originals: Dictionary = result["originals"]
-	var write_error: Error = _Codegen.write_text_atomic(path, updated)
+	var write_error: Error = Codegen.write_text_atomic(path, updated)
 	if write_error != OK:
-		result["error"] = "GameplayTags: Failed to update references in '%s' (Error: %d)." % [path, write_error]
+		result["error"] = (
+			"GameplayTags: Failed to update references in '%s' (Error: %d)." % [path, write_error]
+		)
 		_rollback_rewrites(result)
 		return
 	originals[path] = original
@@ -488,14 +510,18 @@ static func _rollback_rewrites(result: Dictionary) -> void:
 	var scan_errors: Array = result["scan_errors"]
 	for path_variant: Variant in originals:
 		var path: String = String(path_variant)
-		var restore_error: Error = _Codegen.write_text_atomic(path, String(originals[path_variant]))
+		var restore_error: Error = Codegen.write_text_atomic(path, String(originals[path_variant]))
 		if restore_error != OK:
 			scan_errors.append("Could not restore '%s' (Error: %d)." % [path, restore_error])
 	var changed: Array = result["changed"]
 	changed.clear()
 
 
-static func _replace_expression(content: String, old_expression: String, new_expression: String) -> String:
+static func _replace_expression(
+		content: String,
+		old_expression: String,
+		new_expression: String
+) -> String:
 	if old_expression.is_empty() or old_expression == new_expression:
 		return content
 	var pattern: String = "(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % _escape_regex(old_expression)

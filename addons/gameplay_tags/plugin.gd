@@ -13,13 +13,15 @@
 ## deleted or stale namespace files are recreated or removed on the next pass. Whenever the
 ## editor filesystem changes, the plugin rechecks its generated files and heals a deleted
 ## namespace script without waiting for another tag edit.[br][br]
-## [b]CI drift check:[/b] run
-## [code]godot --headless --path . --script res://addons/gameplay_tags/codegen/gameplay_tag_codegen_cli.gd -- --check[/code]
-## to verify generated files match disk without writing anything.
+## [b]CI drift check:[/b] the codegen CLI verifies generated files match disk without writing:[br]
+## [codeblock]
+## godot --headless --path . --script \
+## res://addons/gameplay_tags/codegen/gameplay_tag_codegen_cli.gd -- --check
+## [/codeblock]
 extends EditorPlugin
 
-const _Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")
-const _Codegen := preload("res://addons/gameplay_tags/codegen/gameplay_tag_codegen.gd")
+const Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")
+const Codegen := preload("res://addons/gameplay_tags/codegen/gameplay_tag_codegen.gd")
 ## Label of the editor's Project > Tools menu entry that forces regeneration.
 const TOOL_MENU_LABEL := "Regenerate Gameplay Tags Script"
 
@@ -79,17 +81,29 @@ func _register_project_settings() -> void:
 		"Damage.Physical",
 	])
 
-	_register_setting(_Settings.SETTING_TAGS, default_tags, TYPE_PACKED_STRING_ARRAY)
-	_register_setting(_Settings.SETTING_OUTPUT_PATH, _Settings.DEFAULT_OUTPUT_PATH, TYPE_STRING, PROPERTY_HINT_SAVE_FILE, "*.gd")
-	_register_setting(_Settings.SETTING_INCLUDE_PARENTS, true, TYPE_BOOL)
-	_register_setting(_Settings.SETTING_CLASS_NAME, _Settings.DEFAULT_CLASS_NAME, TYPE_STRING)
-	_register_setting(_Settings.SETTING_REDIRECTS, {}, TYPE_DICTIONARY)
-	_register_setting(_Settings.SETTING_TAG_COMMENTS, {}, TYPE_DICTIONARY)
-	_register_setting(_Settings.SETTING_TAG_SOURCES, PackedStringArray(), TYPE_PACKED_STRING_ARRAY)
-	_register_setting(_Settings.SETTING_STRICT_VALIDATION, false, TYPE_BOOL)
+	_register_setting(Settings.SETTING_TAGS, default_tags, TYPE_PACKED_STRING_ARRAY)
+	_register_setting(
+		Settings.SETTING_OUTPUT_PATH,
+		Settings.DEFAULT_OUTPUT_PATH,
+		TYPE_STRING,
+		PROPERTY_HINT_SAVE_FILE,
+		"*.gd"
+	)
+	_register_setting(Settings.SETTING_INCLUDE_PARENTS, true, TYPE_BOOL)
+	_register_setting(Settings.SETTING_CLASS_NAME, Settings.DEFAULT_CLASS_NAME, TYPE_STRING)
+	_register_setting(Settings.SETTING_REDIRECTS, {}, TYPE_DICTIONARY)
+	_register_setting(Settings.SETTING_TAG_COMMENTS, {}, TYPE_DICTIONARY)
+	_register_setting(Settings.SETTING_TAG_SOURCES, PackedStringArray(), TYPE_PACKED_STRING_ARRAY)
+	_register_setting(Settings.SETTING_STRICT_VALIDATION, false, TYPE_BOOL)
 
 
-func _register_setting(path: String, default_value: Variant, type: int, hint: int = PROPERTY_HINT_NONE, hint_string: String = "") -> void:
+func _register_setting(
+		path: String,
+		default_value: Variant,
+		type: int,
+		hint: int = PROPERTY_HINT_NONE,
+		hint_string: String = ""
+) -> void:
 	if not ProjectSettings.has_setting(path):
 		ProjectSettings.set_setting(path, default_value)
 	ProjectSettings.set_initial_value(path, default_value)
@@ -104,7 +118,7 @@ func _register_setting(path: String, default_value: Variant, type: int, hint: in
 
 
 func _on_project_settings_changed() -> void:
-	_Settings.invalidate_cache()
+	Settings.invalidate_cache()
 	_generate_tags_file(false)
 
 
@@ -114,32 +128,59 @@ func _force_regenerate_tags_file() -> void:
 
 func _generate_tags_file(force: bool) -> void:
 	_startup_generation_done = true
-	var tags: PackedStringArray = _Settings.get_registered_tags()
-	var output_path: String = String(ProjectSettings.get_setting(_Settings.SETTING_OUTPUT_PATH, _Settings.DEFAULT_OUTPUT_PATH)).strip_edges()
-	var include_parents: bool = bool(ProjectSettings.get_setting(_Settings.SETTING_INCLUDE_PARENTS, true))
-	var generated_class: String = String(ProjectSettings.get_setting(_Settings.SETTING_CLASS_NAME, _Settings.DEFAULT_CLASS_NAME)).strip_edges()
+	var tags: PackedStringArray = Settings.get_registered_tags()
+	var output_path: String = String(ProjectSettings.get_setting(
+		Settings.SETTING_OUTPUT_PATH, Settings.DEFAULT_OUTPUT_PATH
+	)).strip_edges()
+	var include_parents: bool = bool(ProjectSettings.get_setting(
+		Settings.SETTING_INCLUDE_PARENTS, true
+	))
+	var generated_class: String = String(ProjectSettings.get_setting(
+		Settings.SETTING_CLASS_NAME, Settings.DEFAULT_CLASS_NAME
+	)).strip_edges()
 
 	if output_path.is_empty():
 		return
 	if not output_path.begins_with("res://") or not output_path.ends_with(".gd"):
-		push_error("GameplayTags: The generated script path must start with res:// and end with .gd (got '%s')." % output_path)
+		push_error(
+			(
+				"GameplayTags: The generated script path must start with res:// and end with "
+				+ ".gd (got '%s')."
+			) % output_path
+		)
 		return
 	if not generated_class.is_valid_identifier():
-		push_error("GameplayTags: '%s' is not a valid class name for the generated script." % generated_class)
+		push_error(
+			"GameplayTags: '%s' is not a valid class name for the generated script."
+			% generated_class
+		)
 		return
 
-	var namespace_dir: String = _Codegen.namespace_dir_for(output_path)
-	var comments: Dictionary = _Settings.get_tag_comments()
-	var files: Dictionary = _Codegen.generate_files(tags, generated_class, include_parents, output_path, comments)
-	var current_hash: int = hash([tags, output_path, include_parents, generated_class, comments, _Codegen.CODEGEN_VERSION])
-	if not force and current_hash == _last_state_hash and _Codegen.files_are_current(files, namespace_dir):
+	var namespace_dir: String = Codegen.namespace_dir_for(output_path)
+	var comments: Dictionary = Settings.get_tag_comments()
+	var files: Dictionary = Codegen.generate_files(
+		tags, generated_class, include_parents, output_path, comments
+	)
+	var current_hash: int = hash([
+		tags, output_path, include_parents, generated_class, comments, Codegen.CODEGEN_VERSION
+	])
+	if (
+		not force
+		and current_hash == _last_state_hash
+		and Codegen.files_are_current(files, namespace_dir)
+	):
 		return
 
 	for raw_tag: String in tags:
-		if not _Settings.is_valid_tag(raw_tag):
-			push_warning("GameplayTags: '%s' contains unsupported characters. Use letters, digits and underscores separated by dots; the generated identifier will drop the rest." % raw_tag)
+		if not Settings.is_valid_tag(raw_tag):
+			push_warning(
+				(
+					"GameplayTags: '%s' contains unsupported characters. Use letters, digits and "
+					+ "underscores separated by dots; the generated identifier will drop the rest."
+				) % raw_tag
+			)
 
-	var sync_result: Dictionary = _Codegen.sync_files(files, namespace_dir, force)
+	var sync_result: Dictionary = Codegen.sync_files(files, namespace_dir, force)
 	var sync_error: String = String(sync_result["error"])
 	if not sync_error.is_empty():
 		push_error(sync_error)

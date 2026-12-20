@@ -8,14 +8,15 @@
 ## ancestor cache: hierarchical checks scan the small tag arrays, just like Unreal's
 ## FGameplayTagContainer.[br][br]
 ## Signals are queued while they are being delivered, so a listener that mutates the container
-## still produces an ordered event stream (the current batch finishes before the nested batch).[br][br]
+## still produces an ordered event stream (the current batch finishes before the nested
+## batch).[br][br]
 ## [b]Tag naming:[/b] segments separated by dots, using letters, digits and underscores
-## (e.g. [code]State.Debuff.Stunned[/code]). Runtime mutations ignore malformed names, matching
-## Unreal's tag validation. Prefer the generated [code]Tags[/code] constants over raw strings.[br][br]
-## [b]Instancing:[/b] containers are [i]Local to Scene[/i] by default, so every scene instance gets its own
-## independent copy. In code, [code]var b = a[/code] still aliases the same Resource; use
-## [method create_runtime_copy] (or [code]duplicate()[/code] before adding runtime tags) when you need
-## an independent copy.[br][br]
+## (e.g. [code]State.Debuff.Stunned[/code]). Prefer the generated [code]Tags[/code] constants over
+## raw strings. Runtime mutations ignore malformed names, matching Unreal's tag validation.[br][br]
+## [b]Instancing:[/b] containers are [i]Local to Scene[/i] by default, so every scene instance gets
+## its own independent copy. In code, [code]var b = a[/code] still aliases the same Resource; use
+## [method create_runtime_copy] (or [code]duplicate()[/code] before adding runtime tags) when you
+## need an independent copy.[br][br]
 ## [b]Inspector Export Patterns:[/b]
 ## [codeblock]
 ## # 1. Full container (unique per scene instance automatically)
@@ -56,14 +57,14 @@ signal tag_removed(tag: StringName)
 ## Useful for stack counters in UI. Emitted after [signal tag_added] / [signal tag_removed].
 signal tag_count_changed(tag: StringName, old_count: int, new_count: int)
 
-## Emitted whenever the set of active tags changes (after [signal tag_added] or [signal tag_removed]).
+## Emitted whenever the active tag set changes (after [signal tag_added] or [signal tag_removed]).
 signal tags_changed
 
 ## Emitted when [method send_event] is called to dispatch transient, non-persistent tag events.
 signal gameplay_event(event_tag: StringName, payload: Variant)
 
-const _Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")
-const _Registry := preload("res://addons/gameplay_tags/core/gameplay_tag_registry.gd")
+const Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")
+const Registry := preload("res://addons/gameplay_tags/core/gameplay_tag_registry.gd")
 
 ## Upper bound for a single tag's stack count (protects against corrupt or malicious payloads).
 const MAX_STACK_COUNT: int = 1_000_000
@@ -74,7 +75,7 @@ const _EV_COUNT: int = 2
 const _EV_TAGS_CHANGED: int = 3
 
 ## Template tags applied when the resource is loaded or edited in the Inspector.[br]
-## [b]Note:[/b] assigning a new array resets the container to that template (diff signals are emitted).
+## [b]Note:[/b] assigning a new array resets the container to that template (diff signals emitted).
 ## Appending to the existing array in place does [i]not[/i] update the runtime state.
 ## Duplicate entries become stack counts on that tag.
 @export var initial_tags: Array[StringName] = []:
@@ -214,15 +215,16 @@ func _apply_counts(target: Dictionary) -> void:
 func _rebuild_from_initial() -> void:
 	var target: Dictionary = {}
 	for raw_tag: StringName in initial_tags:
-		var resolved: StringName = _Settings.resolve_redirect(raw_tag)
-		if not _Registry.is_allowed_in_container(resolved):
+		var resolved: StringName = Settings.resolve_redirect(raw_tag)
+		if not Registry.is_allowed_in_container(resolved):
 			continue
 		target[resolved] = mini(int(target.get(resolved, 0)) + 1, MAX_STACK_COUNT)
 	_apply_counts(target)
 
 
-## Creates a container from a list of tags (one stack each). Invalid or empty entries are ignored.[br]
-## Convenience for code-built containers: [code]GameplayTagContainer.from_tags([&"State.Dead"])[/code].
+## Creates a container from a list of tags (one stack each). Invalid/empty entries are ignored.[br]
+## Convenience for code-built containers:
+## [code]GameplayTagContainer.from_tags([&"State.Dead"])[/code].
 static func from_tags(tags: Array[StringName]) -> GameplayTagContainer:
 	var container := GameplayTagContainer.new()
 	container.add_tags(tags)
@@ -234,7 +236,7 @@ static func from_tags(tags: Array[StringName]) -> GameplayTagContainer:
 ## Emits [signal tag_added] and [signal tags_changed] only if [param tag] was not already active.
 ## [signal tag_count_changed] is emitted on every change.
 func add_tag(tag: StringName, count: int = 1) -> bool:
-	if count <= 0 or not _Registry.is_allowed_in_container(tag):
+	if count <= 0 or not Registry.is_allowed_in_container(tag):
 		return false
 
 	var idx: int = _tags.find(tag)
@@ -278,7 +280,7 @@ func add_container(other: GameplayTagContainer) -> void:
 
 
 ## Decrements the stack count of [param tag] by [code]1[/code], or removes all stacks immediately
-## when [param force_remove_all] is [code]true[/code]. Returns [code]true[/code] if the state changed.[br]
+## when [param force_remove_all] is [code]true[/code]. Returns [code]true[/code] if changed.[br]
 ## [b]Unreal note:[/b] pass [code]true[/code] (or use [method remove_tag_all]) to remove the tag
 ## outright like Unreal's [code]RemoveTag[/code].
 func remove_tag(tag: StringName, force_remove_all: bool = false) -> bool:
@@ -312,8 +314,8 @@ func remove_tag_all(tag: StringName) -> bool:
 	return remove_tag(tag, true)
 
 
-## Removes one stack (or every stack when [param force_remove_all] is [code]true[/code]) of every tag
-## listed in [param tags]. See [method remove_tag].
+## Removes one stack (or every stack when [param force_remove_all] is [code]true[/code]) of every
+## tag listed in [param tags]. See [method remove_tag].
 func remove_tags(tags: Array[StringName], force_remove_all: bool = false) -> void:
 	for tag: StringName in tags:
 		remove_tag(tag, force_remove_all)
@@ -322,7 +324,7 @@ func remove_tags(tags: Array[StringName], force_remove_all: bool = false) -> voi
 ## Sets the stack count of [param tag] to exactly [param count] (values [code]<= 0[/code] remove the
 ## tag). Returns [code]true[/code] if the state changed.
 func set_tag_count(tag: StringName, count: int) -> bool:
-	if not _Registry.is_allowed_in_container(tag):
+	if not Registry.is_allowed_in_container(tag):
 		return false
 
 	var idx: int = _tags.find(tag)
@@ -372,7 +374,7 @@ func get_tag_count(query_tag: StringName) -> int:
 	return _counts.get(query_tag, 1)
 
 
-## Returns the total stack count of [param query_tag] combined with all of its active descendant tags.
+## Returns the combined stack count of [param query_tag] and all its active descendant tags.
 func get_hierarchical_tag_count(query_tag: StringName) -> int:
 	if query_tag == &"":
 		return 0
@@ -447,20 +449,21 @@ func filter_exact(filter_tags: Array[StringName]) -> GameplayTagContainer:
 	return result
 
 
-## Evaluates a [GameplayTagQuery] against this container. Returns [code]true[/code] if [param query] is [code]null[/code].
+## Evaluates a [GameplayTagQuery] against this container. Returns [code]true[/code] if
+## [param query] is [code]null[/code].
 func matches_query(query: GameplayTagQuery) -> bool:
 	if query == null:
 		return true
 	return query.matches(self)
 
 
-## Dispatches a transient [signal gameplay_event] with optional [param payload] without storing the tag.
+## Dispatches a transient [signal gameplay_event] with optional [param payload] without storing it.
 func send_event(event_tag: StringName, payload: Variant = null) -> void:
 	if event_tag != &"":
 		gameplay_event.emit(event_tag, payload)
 
 
-## Returns the active exact tags (deduplicated). Pass [code]true[/code] to also include implicit parents.
+## Returns the active exact tags (deduplicated). Pass [code]true[/code] to include implicit parents.
 func get_all_tags(include_parents: bool = false) -> Array[StringName]:
 	var result: Array[StringName] = []
 	result.assign(_tags)
@@ -488,7 +491,8 @@ func is_empty() -> bool:
 	return _tags.is_empty()
 
 
-## Removes all active tags immediately and emits [signal tag_removed] for each before [signal tags_changed].
+## Removes all active tags immediately and emits [signal tag_removed] for each before
+## [signal tags_changed].
 func clear() -> void:
 	_apply_counts({})
 
@@ -498,8 +502,8 @@ func reset() -> void:
 	clear()
 
 
-## Creates an independent runtime duplicate (initial tags [i]and[/i] current stacks, no signal connections)
-## so instances never share mutable tag state.
+## Creates an independent runtime duplicate (initial tags [i]and[/i] current stacks, no signal
+## connections) so instances never share mutable tag state.
 func create_runtime_copy() -> GameplayTagContainer:
 	var copy := GameplayTagContainer.new()
 	copy.initial_tags = initial_tags.duplicate()
@@ -511,7 +515,7 @@ func create_runtime_copy() -> GameplayTagContainer:
 	return copy
 
 
-## Serializes active tags into a compact [PackedStringArray] for network replication or save games.[br]
+## Serializes active tags into a compact [PackedStringArray] for replication or save games.[br]
 ## Format: one entry per distinct tag, sorted for stable replication. Stacks above 1 are encoded as
 ## [code]"Tag*N"[/code] (e.g. [code]"State.Debuff.Stunned*3"[/code]).
 func to_packed_array() -> PackedStringArray:
@@ -529,8 +533,10 @@ func to_packed_array() -> PackedStringArray:
 	return arr
 
 
-## Reconciles local tag state against a replicated [param incoming] array, emitting signals only for actual diffs.[br]
-## Accepts the compact [code]"Tag*N"[/code] format as well as the legacy format where a tag is repeated once per stack.
+## Reconciles local tag state against a replicated [param incoming] array, emitting signals only
+## for actual diffs.[br]
+## Accepts the compact [code]"Tag*N"[/code] format as well as the legacy format where a tag is
+## repeated once per stack.
 ## Redirects from [ProjectSettings] are applied to every entry; malformed entries are ignored.
 func apply_packed_array(incoming: PackedStringArray) -> void:
 	var target: Dictionary = {}
@@ -550,10 +556,10 @@ func apply_packed_array(incoming: PackedStringArray) -> void:
 				tag_name = entry.substr(0, star_idx)
 				count = mini(parsed, MAX_STACK_COUNT)
 
-		if not _Settings.is_valid_tag(tag_name):
+		if not Settings.is_valid_tag(tag_name):
 			continue
-		var resolved: StringName = _Settings.resolve_redirect(StringName(tag_name))
-		if not _Registry.is_allowed_in_container(resolved):
+		var resolved: StringName = Settings.resolve_redirect(StringName(tag_name))
+		if not Registry.is_allowed_in_container(resolved):
 			continue
 		target[resolved] = mini(int(target.get(resolved, 0)) + count, MAX_STACK_COUNT)
 

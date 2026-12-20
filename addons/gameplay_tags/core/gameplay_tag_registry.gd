@@ -24,7 +24,7 @@
 class_name GameplayTagRegistry
 extends RefCounted
 
-const _Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")
+const Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")
 
 static var _loaded_generation: int = -1
 static var _explicit_definitions: Dictionary = {} # String tag -> {"comment", "source"}
@@ -48,13 +48,13 @@ static var _allowed_cache_generation: int = -1
 static func is_allowed_in_container(tag: StringName) -> bool:
 	if tag == &"":
 		return false
-	if _allowed_cache_generation != _Settings.cache_generation:
+	if _allowed_cache_generation != Settings.cache_generation:
 		_allowed_cache.clear()
-		_allowed_cache_generation = _Settings.cache_generation
+		_allowed_cache_generation = Settings.cache_generation
 	if _allowed_cache.has(tag):
 		return bool(_allowed_cache[tag])
-	var allowed: bool = _Settings.is_valid_tag(String(tag))
-	if allowed and _Settings.get_strict_validation():
+	var allowed: bool = Settings.is_valid_tag(String(tag))
+	if allowed and Settings.get_strict_validation():
 		allowed = is_registered(tag, true)
 	_allowed_cache[tag] = allowed
 	return allowed
@@ -62,7 +62,7 @@ static func is_allowed_in_container(tag: StringName) -> bool:
 
 ## Returns the strict validation flag from project settings.
 static func is_strict_validation_enabled() -> bool:
-	return _Settings.get_strict_validation()
+	return Settings.get_strict_validation()
 
 
 ## Returns [code]true[/code] when [param tag] is an explicitly registered tag, or (when
@@ -85,7 +85,7 @@ static func is_explicit_tag(tag: StringName) -> bool:
 ## Returns [code]true[/code] when [param tag] has a valid dotted format (registration is not
 ## checked; use [method is_registered] or [method request_tag] for that).
 static func is_valid_format(tag: StringName) -> bool:
-	return _Settings.is_valid_tag(String(tag))
+	return Settings.is_valid_tag(String(tag))
 
 
 ## Returns [param tag] when it is registered, otherwise [code]&""[/code]. When
@@ -103,8 +103,8 @@ static func request_tag(tag: StringName, error_if_not_found: bool = false) -> St
 ## exported builds. Returns [code]true[/code] when the tag is now known (also when it was already
 ## registered). An optional [param comment] is stored in memory for [method get_tag_comment].
 static func register_tag(tag: StringName, comment: String = "") -> bool:
-	var text: String = _Settings.normalize_tag(String(tag))
-	if not _Settings.is_valid_tag(text):
+	var text: String = Settings.normalize_tag(String(tag))
+	if not Settings.is_valid_tag(text):
 		push_error("GameplayTags: Cannot register invalid tag '%s'." % String(tag))
 		return false
 	_ensure_loaded()
@@ -122,8 +122,8 @@ static func register_tag(tag: StringName, comment: String = "") -> bool:
 
 
 ## Removes [param tag] from the runtime registration. Tags that come from ProjectSettings or an
-## external tag source are not affected (only the in-memory overlay is removed). Returns [code]true[/code]
-## when the tag was a runtime-only registration that was removed.
+## external tag source are not affected (only the in-memory overlay is removed). Returns
+## [code]true[/code] when the tag was a runtime-only registration that was removed.
 static func unregister_tag(tag: StringName) -> bool:
 	var text: String = String(tag)
 	_ensure_loaded()
@@ -141,8 +141,8 @@ static func is_runtime_tag(tag: StringName) -> bool:
 	return _runtime_tags.has(String(tag))
 
 
-## Returns all known tags sorted alphabetically. With [param include_parents] set to [code]false[/code],
-## only explicitly registered tags are returned.
+## Returns all known tags sorted alphabetically. With [param include_parents] set to
+## [code]false[/code], only explicitly registered tags are returned.
 static func get_all_tags(include_parents: bool = true) -> Array[StringName]:
 	_ensure_loaded()
 	var result: Array[StringName] = []
@@ -175,8 +175,8 @@ static func get_direct_parent(tag: StringName) -> StringName:
 
 
 ## Returns registered namespaces/tags directly below [param tag] when [param recursive] is false,
-## or every descendant tag sorted alphabetically when [param recursive] is true. Pass [code]&""[/code]
-## to inspect the top level of the tree.
+## or every descendant tag sorted alphabetically when [param recursive] is true. Pass
+## [code]&""[/code] to inspect the top level of the tree.
 static func get_child_tags(tag: StringName, recursive: bool = true) -> Array[StringName]:
 	_ensure_loaded()
 	var key: String = String(tag)
@@ -188,7 +188,8 @@ static func get_child_tags(tag: StringName, recursive: bool = true) -> Array[Str
 	return _to_string_name_array(result)
 
 
-## Returns the top-level namespaces of the tag tree (for example [code]State[/code], [code]Ability[/code]).
+## Returns the top-level namespaces of the tag tree (for example [code]State[/code],
+## [code]Ability[/code]).
 static func get_root_tags() -> Array[StringName]:
 	_ensure_loaded()
 	var result := PackedStringArray()
@@ -241,7 +242,7 @@ static func get_unregistered_tags(tags: Array[StringName]) -> Array[StringName]:
 	_ensure_loaded()
 	var result: Array[StringName] = []
 	for tag: StringName in tags:
-		if not _Settings.is_valid_tag(String(tag)) or not is_registered(tag, true):
+		if not Settings.is_valid_tag(String(tag)) or not is_registered(tag, true):
 			result.append(tag)
 	return result
 
@@ -279,21 +280,21 @@ static func get_net_fingerprint() -> int:
 ## Clears cached metadata and forces the next query to reload project settings and tag sources.
 ## Also invalidates [GameplayTagSettings] caches.
 static func invalidate() -> void:
-	_Settings.invalidate_cache()
+	Settings.invalidate_cache()
 	_loaded_generation = -1
 	_allowed_cache.clear()
 
 
 static func _ensure_loaded() -> void:
-	if _loaded_generation == _Settings.cache_generation:
+	if _loaded_generation == Settings.cache_generation:
 		return
 	_rebuild()
-	_loaded_generation = _Settings.cache_generation
+	_loaded_generation = Settings.cache_generation
 
 
 static func _rebuild() -> void:
 	_allowed_cache.clear()
-	_allowed_cache_generation = _Settings.cache_generation
+	_allowed_cache_generation = Settings.cache_generation
 	_explicit_definitions.clear()
 	_tag_paths.clear()
 	_comments.clear()
@@ -305,8 +306,8 @@ static func _rebuild() -> void:
 	_net_index.clear()
 	_net_fingerprint = 0
 
-	var definitions: Dictionary = _Settings.get_tag_definitions()
-	var local_comments: Dictionary = _Settings.get_local_tag_comments()
+	var definitions: Dictionary = Settings.get_tag_definitions()
+	var local_comments: Dictionary = Settings.get_local_tag_comments()
 	var paths: Dictionary = {}
 
 	for tag_variant: Variant in definitions:
@@ -339,7 +340,11 @@ static func _rebuild() -> void:
 		var runtime_parts: PackedStringArray = tag.split(".", false)
 		var runtime_accumulated: String = ""
 		for i: int in runtime_parts.size():
-			runtime_accumulated = runtime_parts[i] if i == 0 else (runtime_accumulated + "." + runtime_parts[i])
+			runtime_accumulated = (
+				runtime_parts[i]
+				if i == 0
+				else (runtime_accumulated + "." + runtime_parts[i])
+			)
 			_tag_paths[runtime_accumulated] = true
 			paths[runtime_accumulated] = true
 

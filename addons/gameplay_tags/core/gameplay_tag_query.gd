@@ -2,15 +2,16 @@
 ## A composable boolean expression tree for matching against a [GameplayTagContainer].
 ##
 ## [GameplayTagQuery] supports both leaf tag-list checks ([enum MatchType].ALL_TAGS,
-## [enum MatchType].ANY_TAGS, [enum MatchType].NO_TAGS and their [code]_EXACT[/code] variants) and nested
-## logical combinators ([enum MatchType].AND_QUERIES, [enum MatchType].OR_QUERIES, [enum MatchType].NOT_QUERIES).
+## [enum MatchType].ANY_TAGS, [enum MatchType].NO_TAGS and their [code]_EXACT[/code] variants) and
+## nested logical combinators ([enum MatchType].AND_QUERIES, [enum MatchType].OR_QUERIES,
+## [enum MatchType].NOT_QUERIES).
 ## Evaluation is a single short-circuiting pass with no heap allocations.[br][br]
 ## [b]Empty nodes impose no constraint:[/b] a leaf without tags, or a combinator without non-empty
 ## children, is skipped by its parent and evaluates to [code]true[/code] on its own.[br][br]
 ## [b]Null containers[/b] are treated as an empty container, so [code]NO_TAGS[/code] passes and
 ## [code]ALL_TAGS[/code] fails, consistently at every nesting level.[br][br]
-## [b]Cycles:[/b] a query can never contain itself (directly or indirectly). Such sub-queries are rejected
-## when assigned, and evaluation stops at [constant MAX_DEPTH] as a safety net.[br][br]
+## [b]Cycles:[/b] a query can never contain itself (directly or indirectly). Such sub-queries are
+## rejected when assigned, and evaluation stops at [constant MAX_DEPTH] as a safety net.[br][br]
 ## [b]Example:[/b]
 ## [codeblock]
 ## var can_cast := GameplayTagQuery.all_of([
@@ -22,7 +23,8 @@
 ##     cast_spell()
 ##
 ## print(can_cast.describe())
-## # (ALL(State.Combat) AND ANY(Ability.Magic.Fireball, Ability.Magic.IceBolt) AND NONE(State.Dead, State.Debuff))
+## # (ALL(State.Combat) AND ANY(Ability.Magic.Fireball, Ability.Magic.IceBolt)
+## #   AND NONE(State.Dead, State.Debuff))
 ## [/codeblock]
 class_name GameplayTagQuery
 extends Resource
@@ -56,6 +58,8 @@ const _FALSE: int = 0
 const _TRUE: int = 1
 const _UNCONSTRAINED: int = -1
 
+static var _empty_container: GameplayTagContainer
+
 ## Logical operator used to evaluate this query node. The Inspector only shows the property that
 ## matters for the selected mode ([member tags] or [member sub_queries]).
 @export var match_type: MatchType = MatchType.ALL_TAGS:
@@ -66,13 +70,11 @@ const _UNCONSTRAINED: int = -1
 ## Leaf tags evaluated when [member match_type] is set to a [code]*_TAGS[/code] mode.
 @export_custom(PROPERTY_HINT_NONE, "GameplayTag") var tags: Array[StringName] = []
 
-## Child queries evaluated when [member match_type] is set to a [code]*_QUERIES[/code] combinator mode.
-## Entries that would create a cycle are rejected on assignment.
+## Child queries evaluated when [member match_type] is set to a [code]*_QUERIES[/code] combinator
+## mode. Entries that would create a cycle are rejected on assignment.
 @export var sub_queries: Array[GameplayTagQuery] = []:
 	set(value):
 		sub_queries = _reject_cycles(value)
-
-static var _empty_container: GameplayTagContainer
 
 
 func _validate_property(property: Dictionary) -> void:
@@ -83,7 +85,8 @@ func _validate_property(property: Dictionary) -> void:
 		property.usage = PROPERTY_USAGE_STORAGE
 
 
-## Returns [code]true[/code] if this query imposes no constraints (it evaluates to [code]true[/code] for any container).
+## Returns [code]true[/code] if this query imposes no constraints (it evaluates to [code]true[/code]
+## for any container).
 func is_empty() -> bool:
 	return _evaluate(_get_empty_container(), 0) == _UNCONSTRAINED
 
@@ -100,7 +103,8 @@ func describe() -> String:
 	return _describe(0)
 
 
-## Creates a leaf query requiring all [param target_tags] to match (hierarchically unless [param exact] is [code]true[/code]).
+## Creates a leaf query requiring all [param target_tags] to match (hierarchically unless
+## [param exact] is [code]true[/code]).
 static func make_all(target_tags: Array[StringName], exact: bool = false) -> GameplayTagQuery:
 	var q := GameplayTagQuery.new()
 	q.match_type = MatchType.ALL_TAGS_EXACT if exact else MatchType.ALL_TAGS
@@ -132,7 +136,7 @@ static func all_of(queries: Array[GameplayTagQuery]) -> GameplayTagQuery:
 	return q
 
 
-## Creates a composite [code]OR[/code] query where at least one sub-query in [param queries] must succeed.
+## Creates a composite [code]OR[/code] query where at least one query in [param queries] succeeds.
 static func any_of(queries: Array[GameplayTagQuery]) -> GameplayTagQuery:
 	var q := GameplayTagQuery.new()
 	q.match_type = MatchType.OR_QUERIES
@@ -162,10 +166,13 @@ func _is_combinator() -> bool:
 	)
 
 
-# Returns _TRUE, _FALSE or _UNCONSTRAINED (this node has nothing to check). One pass, no allocations.
+# Returns _TRUE, _FALSE or _UNCONSTRAINED (nothing to check). One pass, no allocations.
 func _evaluate(container: GameplayTagContainer, depth: int) -> int:
 	if depth > MAX_DEPTH:
-		push_error("GameplayTagQuery: maximum nesting depth (%d) exceeded. Is there a cyclic sub_query?" % MAX_DEPTH)
+		push_error(
+			"GameplayTagQuery: maximum nesting depth (%d) exceeded. Is there a cyclic sub_query?"
+			% MAX_DEPTH
+		)
 		return _FALSE
 
 	match match_type:
@@ -305,7 +312,7 @@ func _reject_cycles(candidates: Array[GameplayTagQuery]) -> Array[GameplayTagQue
 	return clean
 
 
-# Returns true if [param target] is reachable through sub_queries (or if the tree is too deep to tell).
+# Returns true if [param target] is reachable via sub_queries (or the tree is too deep to tell).
 func _references(target: GameplayTagQuery, depth: int) -> bool:
 	if depth > MAX_DEPTH:
 		return true

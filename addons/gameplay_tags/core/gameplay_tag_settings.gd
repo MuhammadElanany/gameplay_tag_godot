@@ -2,8 +2,11 @@
 ## Shared constants and helpers used by every script of the Gameplay Tags addon.
 ##
 ## This script is intentionally a plain [RefCounted] without a [code]class_name[/code], so it never
-## pollutes the global class list. Other scripts load it with
-## [code]const _Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")[/code].[br][br]
+## pollutes the global class list. Other scripts load it with a [code]Settings[/code] preload:
+## [codeblock]
+## const Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")
+## [/codeblock]
+## [br]
 ## It owns these responsibilities:[br]
 ## - The [ProjectSettings] paths used by the addon.[br]
 ## - Reading, normalizing and validating tag definitions (project tags, comments and external tag
@@ -280,7 +283,10 @@ static func register_tag(tag: String, comment: String = "") -> bool:
 	var comments: Dictionary = get_local_tag_comments()
 	var trimmed_comment: String = comment.strip_edges()
 	var already_local: bool = current.has(normalized)
-	if already_local and (trimmed_comment.is_empty() or trimmed_comment == String(comments.get(normalized, ""))):
+	if already_local and (
+		trimmed_comment.is_empty()
+		or trimmed_comment == String(comments.get(normalized, ""))
+	):
 		return true
 
 	if not already_local:
@@ -464,7 +470,10 @@ static func _load_json_source(path: String) -> Dictionary:
 	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return {
-			"error": "GameplayTags: Could not read tag source '%s' (Error: %d)." % [path, FileAccess.get_open_error()],
+			"error": (
+				"GameplayTags: Could not read tag source '%s' (Error: %d)."
+				% [path, FileAccess.get_open_error()]
+			),
 		}
 	var text: String = file.get_as_text()
 	file.close()
@@ -472,7 +481,10 @@ static func _load_json_source(path: String) -> Dictionary:
 	var parse_error: Error = json.parse(text)
 	if parse_error != OK:
 		return {
-			"error": "GameplayTags: JSON tag source '%s' failed to parse at line %d: %s." % [path, json.get_error_line(), json.get_error_message()],
+			"error": (
+				"GameplayTags: JSON tag source '%s' failed to parse at line %d: %s."
+				% [path, json.get_error_line(), json.get_error_message()]
+			),
 		}
 	var tags: Dictionary = {}
 	var data: Variant = json.data
@@ -504,7 +516,10 @@ static func _load_csv_source(path: String) -> Dictionary:
 	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return {
-			"error": "GameplayTags: Could not read tag source '%s' (Error: %d)." % [path, FileAccess.get_open_error()],
+			"error": (
+				"GameplayTags: Could not read tag source '%s' (Error: %d)."
+				% [path, FileAccess.get_open_error()]
+			),
 		}
 	var tags: Dictionary = {}
 	var line_number: int = 0
@@ -542,7 +557,10 @@ static func _load_resource_source(path: String) -> Dictionary:
 	if data is Dictionary:
 		return {"tags": _coerce_tag_dictionary(data), "error": ""}
 	return {
-		"error": "GameplayTags: Tag source '%s' must be a GameplayTagTable resource with a 'tags' Dictionary." % path,
+		"error": (
+			"GameplayTags: Tag source '%s' must be a GameplayTagTable resource with a 'tags' "
+			+ "Dictionary."
+		) % path,
 	}
 
 

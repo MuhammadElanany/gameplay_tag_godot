@@ -1,9 +1,10 @@
 @tool
 ## Generates the [code]Tags[/code] constants script and its namespace scripts from registered tags.
 ##
-## The root script (default [code]Tags[/code]) exposes every top-level namespace as a [code]const[/code]
-## pointing at a generated namespace script. Each namespace script exposes its child namespaces the
-## same way and its leaf tags as [code]SCREAMING_SNAKE_CASE[/code] constants.[br][br]
+## The root script (default [code]Tags[/code]) exposes every top-level namespace as a
+## [code]const[/code] pointing at a generated namespace script. Each namespace script exposes its
+## child namespaces the same way and its leaf tags as [code]SCREAMING_SNAKE_CASE[/code]
+## constants.[br][br]
 ## Because namespaces are preloaded scripts rather than nested [code]class[/code] declarations, the
 ## GDScript language server resolves them reliably and offers scoped completions at every depth:
 ## [code]Tags.State.[/code] suggests [code]DEAD[/code], [code]Combat[/code], [code]Debuff[/code] and
@@ -14,16 +15,19 @@
 ## [code]generate_parent_constants[/code] is enabled) exposes a [code]SELF[/code] constant with its
 ## own tag path, e.g. [code]Tags.State.Debuff.SELF[/code] = [code]&"State.Debuff"[/code].[br][br]
 ## [b]Integrity:[/b] [method check_files] compares the expected output with disk, [method
-## files_are_current] is the fast boolean form, and [method write_text_atomic] replaces files through
-## a temporary file so an interrupted write never leaves a truncated script. Bump
+## files_are_current] is the fast boolean form, and [method write_text_atomic] replaces files
+## through a temporary file so an interrupted write never leaves a truncated script. Bump
 ## [constant CODEGEN_VERSION] whenever the generated output changes.[br][br]
-## [b]CI drift check:[/b] run
-## [code]godot --headless --path . --script res://addons/gameplay_tags/codegen/gameplay_tag_codegen_cli.gd -- --check[/code].
+## [b]CI drift check:[/b] the codegen CLI checks generated files match disk without writing:[br]
+## [codeblock]
+## godot --headless --path . --script \
+## res://addons/gameplay_tags/codegen/gameplay_tag_codegen_cli.gd -- --check
+## [/codeblock]
 ## The CLI calls [method check_project] and exits with code [code]0[/code] when the generated
 ## files match disk and [code]1[/code] when files are missing, modified or stale.
 extends RefCounted
 
-const _Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")
+const Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")
 ## Version of the generated output. Bump this when changing the generated file layout or content so
 ## every project rewrites its scripts and the editor plugin's state hash changes.
 const CODEGEN_VERSION: int = 4
@@ -71,15 +75,19 @@ static func generate_files(
 	var files: Dictionary = {}
 	# Namespace scripts first so a partially written set never has a root referencing missing files.
 	_emit_namespace_files(files, root["children"], namespace_paths, include_parents, comments)
-	files[output_path] = _generate_root_source(root["children"], generated_class, namespace_paths, comments)
+	files[output_path] = _generate_root_source(
+		root["children"], generated_class, namespace_paths, comments
+	)
 	return files
 
 
 ## Builds the generated constant expressions for [param tags] without touching disk.
 ##
 ## The returned dictionary contains:
-## - [code]leaves[/code]: tag path to leaf expression, e.g. [code]{"State.Dead": "Tags.State.DEAD"}[/code].
-## - [code]namespaces[/code]: namespace path to namespace expression, e.g. [code]{"State": "Tags.State"}[/code].
+## - [code]leaves[/code]: tag path to leaf expression, e.g. [code]{"State.Dead":
+##   "Tags.State.DEAD"}[/code].
+## - [code]namespaces[/code]: namespace path to namespace expression, e.g. [code]{"State":
+##   "Tags.State"}[/code].
 ## - [code]self[/code]: namespace path to its [code]SELF[/code] expression when one is generated.
 ## - [code]expressions[/code]: expression to [code]{"path": String, "kind": String}[/code], where
 ##   [code]kind[/code] is [code]"leaf"[/code], [code]"namespace"[/code] or [code]"self"[/code].
@@ -134,7 +142,7 @@ static func check_files(files: Dictionary, namespace_dir: String) -> Dictionary:
 				if files.has(full_path):
 					continue
 				var content: String = FileAccess.get_file_as_string(full_path)
-				if content.begins_with(_Settings.GENERATED_HEADER):
+				if content.begins_with(Settings.GENERATED_HEADER):
 					stale.append(full_path)
 
 	missing.sort()
@@ -164,12 +172,14 @@ static func files_are_current(files: Dictionary, namespace_dir: String) -> bool:
 ## [code]missing[/code], [code]modified[/code], [code]stale[/code] and [code]errors[/code].
 static func check_project() -> Dictionary:
 	var output_path: String = String(ProjectSettings.get_setting(
-		_Settings.SETTING_OUTPUT_PATH, _Settings.DEFAULT_OUTPUT_PATH
+		Settings.SETTING_OUTPUT_PATH, Settings.DEFAULT_OUTPUT_PATH
 	)).strip_edges()
 	var generated_class: String = String(ProjectSettings.get_setting(
-		_Settings.SETTING_CLASS_NAME, _Settings.DEFAULT_CLASS_NAME
+		Settings.SETTING_CLASS_NAME, Settings.DEFAULT_CLASS_NAME
 	)).strip_edges()
-	var include_parents: bool = bool(ProjectSettings.get_setting(_Settings.SETTING_INCLUDE_PARENTS, true))
+	var include_parents: bool = bool(ProjectSettings.get_setting(
+		Settings.SETTING_INCLUDE_PARENTS, true
+	))
 	var result: Dictionary = {
 		"ok": false,
 		"error": "",
@@ -182,15 +192,28 @@ static func check_project() -> Dictionary:
 		"stale": [],
 		"errors": [],
 	}
-	if output_path.is_empty() or not output_path.begins_with("res://") or not output_path.ends_with(".gd"):
-		result["error"] = "The generated script path must start with res:// and end with .gd (got '%s')." % output_path
+	if (
+		output_path.is_empty()
+		or not output_path.begins_with("res://")
+		or not output_path.ends_with(".gd")
+	):
+		result["error"] = (
+			"The generated script path must start with res:// and end with .gd (got '%s')."
+			% output_path
+		)
 		return result
 	if not generated_class.is_valid_identifier():
 		result["error"] = "'%s' is not a valid class name for the generated script." % generated_class
 		return result
 
 	var namespace_dir: String = namespace_dir_for(output_path)
-	var files: Dictionary = generate_files(_Settings.get_registered_tags(), generated_class, include_parents, output_path, _Settings.get_tag_comments())
+	var files: Dictionary = generate_files(
+		Settings.get_registered_tags(),
+		generated_class,
+		include_parents,
+		output_path,
+		Settings.get_tag_comments()
+	)
 	var check: Dictionary = check_files(files, namespace_dir)
 	check["ok"] = bool(check["current"])
 	check["error"] = ""
@@ -252,7 +275,8 @@ static func write_text_atomic(path: String, content: String) -> Error:
 
 ## Writes [param files] (as returned by [method generate_files]) to disk, removing stale generated
 ## namespace scripts from [param namespace_dir]. Never overwrites or deletes files that do not start
-## with the auto-generated header. Files are replaced atomically via [method write_text_atomic].[br][br]
+## with the auto-generated header. Files are replaced atomically via
+## [method write_text_atomic].[br][br]
 ## Returns a dictionary with [code]error[/code] ([String], empty on success),
 ## [code]written[/code] ([Array] of paths), [code]deleted[/code] ([Array] of paths) and
 ## [code]needs_scan[/code] ([bool], true when files or folders were created or removed).
@@ -271,8 +295,11 @@ static func sync_files(files: Dictionary, namespace_dir: String, force: bool = f
 		if not FileAccess.file_exists(path):
 			continue
 		var old_content: String = FileAccess.get_file_as_string(path)
-		if not old_content.begins_with(_Settings.GENERATED_HEADER):
-			result["error"] = "GameplayTags: Refusing to overwrite '%s' because it was not generated by this plugin. Change '%s' in Project Settings." % [path, _Settings.SETTING_OUTPUT_PATH]
+		if not old_content.begins_with(Settings.GENERATED_HEADER):
+			result["error"] = (
+				"GameplayTags: Refusing to overwrite '%s' because it was not generated by this "
+				+ "plugin. Change '%s' in Project Settings."
+			) % [path, Settings.SETTING_OUTPUT_PATH]
 			return result
 
 	var stale_paths: Array[String] = []
@@ -286,7 +313,7 @@ static func sync_files(files: Dictionary, namespace_dir: String, force: bool = f
 				if files.has(full_path):
 					continue
 				var content: String = FileAccess.get_file_as_string(full_path)
-				if content.begins_with(_Settings.GENERATED_HEADER):
+				if content.begins_with(Settings.GENERATED_HEADER):
 					stale_paths.append(full_path)
 	stale_paths.sort()
 
@@ -404,7 +431,9 @@ static func _emit_namespace_files(
 		if child_children.is_empty():
 			continue
 		var child_path: String = String(child["path"])
-		files[namespace_paths[child_path]] = _generate_namespace_source(child, namespace_paths, include_parents, comments)
+		files[namespace_paths[child_path]] = _generate_namespace_source(
+			child, namespace_paths, include_parents, comments
+		)
 		_emit_namespace_files(files, child_children, namespace_paths, include_parents, comments)
 
 
@@ -441,7 +470,9 @@ static func _collect_expressions(
 				result["self"][child_path] = self_expression
 				result["expressions"][self_expression] = {"path": child_path, "kind": "self"}
 			var child_used_names: Dictionary = {"SELF": true}
-			_collect_expressions(child_children, namespace_expression, child_used_names, include_parents, result)
+			_collect_expressions(
+				child_children, namespace_expression, child_used_names, include_parents, result
+			)
 
 
 static func _generate_root_source(
@@ -451,7 +482,7 @@ static func _generate_root_source(
 		comments: Dictionary
 ) -> String:
 	var lines: Array[String] = [
-		_Settings.GENERATED_HEADER,
+		Settings.GENERATED_HEADER,
 		_generated_comment(),
 		"class_name %s" % generated_class,
 		"extends RefCounted",
@@ -469,7 +500,7 @@ static func _generate_namespace_source(
 		comments: Dictionary
 ) -> String:
 	var lines: Array[String] = [
-		_Settings.GENERATED_HEADER,
+		Settings.GENERATED_HEADER,
 		_generated_comment(),
 		"extends RefCounted",
 		"",
@@ -552,7 +583,11 @@ static func _make_namespace_filename(tag_path: String, used_file_names: Dictiona
 	if slug.is_empty():
 		slug = "namespace"
 	if slug.length() > _MAX_SLUG_LENGTH:
-		slug = slug.substr(0, _MAX_SLUG_LENGTH - 9).trim_suffix("_") + "_" + tag_path.md5_text().substr(0, 8)
+		slug = (
+			slug.substr(0, _MAX_SLUG_LENGTH - 9).trim_suffix("_")
+			+ "_"
+			+ tag_path.md5_text().substr(0, 8)
+		)
 	if _WINDOWS_RESERVED_NAMES.has(slug):
 		slug = "tag_" + slug
 
