@@ -481,7 +481,7 @@ Tags loaded from external sources are read-only in the picker: **Rename** and **
 
 ## Contributing
 
-Issues and pull requests are welcome. Please keep everything inside `addons/gameplay_tags/`, document public members with `##` comments, run the `--check` CLI in a Godot project using the addon when touching generation, and describe how you tested the change.
+Issues and pull requests are welcome. Please keep everything inside `addons/gameplay_tags/`, document public members with `##` comments, run the `--check` CLI in a Godot project using the addon when touching generation, and describe how you tested the change. Before opening a pull request, run the headless regression tests with `godot --headless --path . --script res://tests/run_tests.gd`; see `tests/README.md` for the covered cases.
 
 ## Changelog
 
