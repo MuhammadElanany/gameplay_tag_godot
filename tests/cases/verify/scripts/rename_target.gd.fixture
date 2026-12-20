@@ -1,0 +1,6 @@
+extends Node
+
+func _ready() -> void:
+	print(Tags.ROOT)
+	print(&"State.Dead")
+	print("Root")

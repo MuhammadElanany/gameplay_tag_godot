@@ -1,0 +1,10 @@
+config_version=5
+
+[application]
+config/name="Gameplay Tags Default Generation"
+
+[gameplay_tags]
+config/registered_tags=PackedStringArray("State.Dead", "State.Movement.Dashing", "State.Movement.Sprinting", "State.Combat.Attacking", "State.Debuff.Stunned", "State.Debuff.Silenced", "Ability.Movement.Dash", "Ability.Magic.Fireball", "Damage.Element.Fire", "Damage.Physical")
+config/generated_script_path="res://addons/gameplay_tags/generated/tags.gd"
+config/generate_parent_constants=true
+config/generated_class_name="Tags"

@@ -1,0 +1,49 @@
+extends SceneTree
+
+const _Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")
+const _Picker := preload("res://addons/gameplay_tags/editor/tag_editor_property.gd")
+
+var _failures: Array[String] = []
+
+
+func _check(condition: bool, message: String) -> void:
+	if condition:
+		print("PASS: ", message)
+	else:
+		_failures.append(message)
+		print("FAIL: ", message)
+
+
+func _init() -> void:
+	var picker: EditorProperty = _Picker.new(false)
+	_check(picker != null, "picker can be instantiated in editor mode")
+	_check(picker._get_source_block_message("rename", "State.SourceTag").contains("source.tres"), "rename source tag message names source file")
+	_check(picker._get_source_block_message("delete", "State").contains("State.SourceTag"), "delete namespace family blocks source descendant")
+	_check(picker._get_source_block_message("rename", "State.Dead").is_empty(), "local tag family is allowed")
+	_check(picker._get_source_block_message("delete", "SourceOnly.Tag").contains("source.tres"), "delete source-only root family blocked")
+
+	_check(picker._rename_tag_family("State.Movement", "State.Motion"), "rename local family succeeds")
+	var local: PackedStringArray = _Settings.get_local_registered_tags()
+	_check(local.has("State.Motion.Dashing") and not local.has("State.Movement.Dashing"), "local family was renamed")
+	_check(not local.has("State.SourceTag") and not local.has("SourceOnly.Tag"), "rename did not copy source tags into local settings")
+	_check(_Settings.get_registered_tags().has("State.SourceTag"), "source tags still come from source after rename")
+	var redirects: Dictionary = ProjectSettings.get_setting(_Settings.SETTING_REDIRECTS, {})
+	_check(redirects.get("State.Movement.Dashing", "") == "State.Motion.Dashing" and redirects.get("State.Movement", "") == "State.Motion", "rename stored redirects for family")
+
+	_check(picker._delete_tag_family("State.Dead"), "delete local family succeeds")
+	local = _Settings.get_local_registered_tags()
+	_check(not local.has("State.Dead"), "local family was deleted")
+	_check(not local.has("State.SourceTag") and not local.has("SourceOnly.Tag"), "delete did not copy source tags into local settings")
+	_check(_Settings.get_registered_tags().has("State.SourceTag"), "source tags still come from source after delete")
+
+	_check(not picker._delete_tag_family("State.SourceTag"), "delete source tag is refused")
+	_check(not picker._delete_tag_family("State"), "delete namespace with source descendant is refused")
+	_check(not picker._rename_tag_family("State", "Mode"), "rename namespace with source descendant is refused")
+	_check(not picker._rename_tag_family("State.SourceTag", "State.Renamed"), "rename source tag is refused")
+
+	var source_setting: PackedStringArray = ProjectSettings.get_setting(_Settings.SETTING_TAGS, PackedStringArray())
+	_check(not source_setting.has("State.SourceTag") and not source_setting.has("SourceOnly.Tag"), "ProjectSettings never received source tags")
+	picker.free()
+
+	print("RESULT failures=", _failures.size())
+	quit(1 if not _failures.is_empty() else 0)

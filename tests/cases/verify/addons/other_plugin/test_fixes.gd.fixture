@@ -1,0 +1,77 @@
+extends SceneTree
+
+const _Settings := preload("res://addons/gameplay_tags/core/gameplay_tag_settings.gd")
+const _Codegen := preload("res://addons/gameplay_tags/codegen/gameplay_tag_codegen.gd")
+const _Usage := preload("res://addons/gameplay_tags/editor/gameplay_tag_usage_index.gd")
+const _Registry := preload("res://addons/gameplay_tags/core/gameplay_tag_registry.gd")
+const _Container := preload("res://addons/gameplay_tags/core/gameplay_tag_container.gd")
+
+var _failures: Array[String] = []
+
+
+func _check(condition: bool, message: String) -> void:
+	if condition:
+		print("PASS: ", message)
+	else:
+		_failures.append(message)
+		print("FAIL: ", message)
+
+
+func _init() -> void:
+	var local: PackedStringArray = _Settings.get_local_registered_tags()
+	_check(local.has("Root") and local.has("State.Dead"), "initial local tags loaded")
+	_check(not local.has("State.SourceTag") and not local.has("SourceOnly.Tag"), "source tags are not local initially")
+	var registered: PackedStringArray = _Settings.get_registered_tags()
+	_check(registered.has("State.SourceTag") and registered.has("SourceOnly.Tag"), "source tags are registered")
+	_check(_Settings.is_source_tag("State.SourceTag"), "is_source_tag detects source tag")
+	_check(_Settings.get_external_tag_source("State.SourceTag") == "res://gameplay_tags/source.tres", "external source path is reported")
+
+	var index: Dictionary = _Usage.scan_project()
+	var tags_index: Dictionary = index["tags"]
+	_check(tags_index.has("Root"), "single-segment root tag raw/constant usage counted")
+	_check(tags_index.has("State"), "single-segment namespace raw usage counted")
+	if tags_index.has("Root"):
+		_check(int(tags_index["Root"]["raw_count"]) == 2, "root raw usage counted in scripts (usages + rename_target), addons skipped")
+		_check(int(tags_index["Root"]["constant_count"]) == 2, "root constant usage counted in two scripts")
+	_check(not tags_index.has("State.SourceTag"), "source .tres tag is not self-referenced in index")
+	_check(not (index["files"] as Dictionary).has("res://gameplay_tags/source.tres"), "tag source file is skipped by scanner")
+	_check(not (index["files"] as Dictionary).has("res://addons/other_plugin/ignored.gd"), "other addons are skipped by scanner")
+	_check(not (index["files"] as Dictionary).has("res://addons/gameplay_tags/generated/tags.gd"), "own addon folder is skipped by scanner")
+
+	var files: Dictionary = _Codegen.generate_files(PackedStringArray(["State.Dead", "Attribute.Fire"]), "Tags", true, "res://out/tags.gd", {})
+	var root_source: String = String(files["res://out/tags.gd"])
+	_check(root_source.contains("const State_Tag = preload"), "codegen avoids State global class collision")
+	_check(root_source.contains("const Attribute_Tag = preload"), "codegen avoids Attribute global class collision")
+	var expression_map: Dictionary = _Codegen.build_expression_map(PackedStringArray(["State.Dead", "Attribute.Fire"]), "Tags", true)
+	_check(String(expression_map["namespaces"].get("State", "")) == "Tags.State_Tag", "expression map matches renamed colliding namespace")
+
+	var tags_before_rename: PackedStringArray = _Settings.get_registered_tags()
+	var rename_result: Dictionary = _Usage.rename_references("Root", "Root2", tags_before_rename, "Tags", true)
+	_check(String(rename_result["error"]).is_empty(), "root rename reference rewrite succeeds")
+	var target_after: String = FileAccess.get_file_as_string("res://scripts/rename_target.gd")
+	var usages_after: String = FileAccess.get_file_as_string("res://scripts/usages.gd")
+	_check(target_after.contains("Tags.ROOT2"), "root rename rewrote generated constant")
+	_check(target_after.contains("\"Root2\""), "root rename rewrote single-segment quoted tag")
+	_check(not target_after.contains("\"Root\""), "old single-segment quoted tag is gone")
+	_check(usages_after.contains("Tags.ROOT2") and usages_after.contains("&\"Root2\""), "root rename rewrote usages script")
+	_check((rename_result["changed"] as Array).size() == 2, "root rename changed two project files")
+
+	var container: GameplayTagContainer = _Container.new()
+	_check(container.add_tag(&"Root", 1), "container accepts valid cached tag")
+	_check(container.add_tag(&"Root", 1), "container accepts repeated valid tag")
+	_check(not container.add_tag(&"bad tag", 1), "container rejects invalid format")
+	ProjectSettings.set_setting(_Settings.SETTING_STRICT_VALIDATION, true)
+	_Settings.invalidate_cache()
+	_check(not container.add_tag(&"Unregistered.Tag", 1), "strict validation rejects unregistered tag after cache invalidation")
+	_check(container.add_tag(&"State.Movement.Dashing", 1), "strict validation accepts registered implicit tree tag")
+	_check(not _Registry.is_allowed_in_container(&"Runtime.Tag"), "unregistered runtime tag rejected before registration")
+	_Registry.register_tag(&"Runtime.Tag")
+	_check(_Registry.is_allowed_in_container(&"Runtime.Tag"), "runtime registration clears validation cache")
+	_Registry.unregister_tag(&"Runtime.Tag")
+	_check(not _Registry.is_allowed_in_container(&"Runtime.Tag"), "runtime unregistration clears validation cache")
+
+	var source_setting: PackedStringArray = ProjectSettings.get_setting(_Settings.SETTING_TAGS, PackedStringArray())
+	_check(not source_setting.has("State.SourceTag") and not source_setting.has("SourceOnly.Tag"), "ProjectSettings never received source tags")
+
+	print("RESULT failures=", _failures.size())
+	quit(1 if not _failures.is_empty() else 0)

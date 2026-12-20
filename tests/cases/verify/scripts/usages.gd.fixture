@@ -1,0 +1,9 @@
+extends Node
+
+func _ready() -> void:
+	print(Tags.ROOT)
+	print(Tags.State.DEAD)
+	var a: StringName = &"Root"
+	var b: StringName = &"State"
+	var c: StringName = &"State.Dead"
+	print(a, b, c)

@@ -1,0 +1,14 @@
+config_version=5
+
+[application]
+
+config/name="Gameplay Tags Picker Tests"
+
+[gameplay_tags]
+
+config/registered_tags=PackedStringArray("State.Dead", "State.Movement.Dashing")
+config/generated_script_path="res://addons/gameplay_tags/generated/tags.gd"
+config/generate_parent_constants=true
+config/generated_class_name="Tags"
+config/tag_sources=PackedStringArray("res://gameplay_tags/source.tres")
+config/strict_validation=false

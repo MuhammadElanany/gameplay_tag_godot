@@ -1,0 +1,33 @@
+extends SceneTree
+
+func _init() -> void:
+	var failed: Array[String] = []
+	var scripts: Array[String] = []
+	_collect("res://addons/gameplay_tags", scripts)
+	scripts.sort()
+	for path: String in scripts:
+		var res: Resource = load(path)
+		if res == null or not (res is Script):
+			failed.append(path)
+			print("FAIL load: ", path)
+		else:
+			print("PASS load: ", path)
+	print("LOADED ", scripts.size(), " scripts; failures=", failed.size())
+	quit(1 if not failed.is_empty() else 0)
+
+
+func _collect(dir_path: String, out: Array[String]) -> void:
+	var dir: DirAccess = DirAccess.open(dir_path)
+	if dir == null:
+		return
+	dir.list_dir_begin()
+	var name: String = dir.get_next()
+	while not name.is_empty():
+		if not name.begins_with("."):
+			var full: String = dir_path + "/" + name
+			if dir.current_is_dir():
+				_collect(full, out)
+			elif name.ends_with(".gd"):
+				out.append(full)
+		name = dir.get_next()
+	dir.list_dir_end()
